@@ -1,14 +1,18 @@
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { Chess } from 'chess.js';
 import { ARTICLES } from './learn.js';
 
 // The pages beside the game: learn articles, how to play, about, privacy, terms, the leaderboard and public player profiles.
 // Rendered on the server as plain HTML with no scripts (so the default CSP applies), styled by /pages.css,
 // so they load fast and search engines can read them in full.
-const UPDATED = '24 October 2026'; // privacy and terms: change when their text changes
+const UPDATED = '17 December 2026'; // privacy and terms: change when their text changes
+// pages.css is cached for a day, so its link carries a hash of its contents: a changed file is a new URL
+const CSS_VERSION = createHash('sha256').update(readFileSync(new URL('./pages.css', import.meta.url))).digest('hex').slice(0, 10);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const day = ms => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const NAV = [['/puzzle', 'Daily puzzle'], ['/learn', 'Learn'], ['/leaderboard', 'Leaderboard'], ['/how-to-play', 'How to play'], ['/about', 'About']];
-const FOOT = [...NAV, ['/play-chess-against-computer', 'Play the computer'], ['/play-chess-with-friends', 'Play a friend'], ['/privacy', 'Privacy'], ['/terms', 'Terms']];
+const FOOT = [...NAV, ['/play-chess-against-computer', 'Play the computer'], ['/play-chess-with-friends', 'Play a friend'], ['/privacy', 'Privacy'], ['/terms', 'Terms'], ['/?report', 'Report a bug']];
 const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 // a position as a plain SVG board (no scripts, so the strict CSP holds), White at the bottom unless flipped
 export function boardSvg(fen, { flip = false, label = 'Chess position' } = {}) {
@@ -25,7 +29,8 @@ const fullMoves = pgn => (pgn.replace(/^\[.*\]$/gm, '').match(/\d+\.(?!\.)/g) ??
 const TC_NAME = tc => tc === 'none' ? 'No clock' : `${({ '1+0': 'Bullet', '3+2': 'Blitz', '5+3': 'Blitz', '10+0': 'Rapid', '15+10': 'Rapid' })[tc] ?? 'Game'} ${tc}`;
 const HOW = { checkmate: 'by checkmate', resignation: 'by resignation', timeout: 'on time' };
 
-export function sitePages(db, APP_URL, CONTACT_EMAIL, ADS) {
+export function sitePages(db, APP_URL, CONTACT_EMAIL, ADS, SUPPORT_URL) {
+  const foot = SUPPORT_URL ? [...FOOT, [SUPPORT_URL, 'Support 3D Chess']] : FOOT;
   // ads go where a page body says <!--ad-->: only on content pages (not legal or error pages), never in the game
   const AD = ADS?.page && `<aside class="ad" aria-label="Advertisement"><span>Advertisement</span>` +
     `<ins class="adsbygoogle" data-ad-client="${ADS.client}" data-ad-slot="${ADS.page}" data-ad-format="auto" data-full-width-responsive="true"></ins></aside>`;
@@ -56,7 +61,7 @@ ${noindex ? '<meta name="robots" content="noindex">\n' : ''}${ADS ? `<meta name=
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/pages.css">
+<link rel="stylesheet" href="/pages.css?v=${CSS_VERSION}">
 ${withAds(body) ? `<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${ADS.client}" crossorigin="anonymous"></script>
 <script src="/ads.js" defer></script>
 ` : ''}</head>
@@ -68,7 +73,7 @@ ${withAds(body) ? `<script async src="https://pagead2.googlesyndication.com/page
 <main>
 ${body.replaceAll('<!--ad-->', AD || '')}
 </main>
-<footer><div>${FOOT.map(l => link(l, path)).join('')}<span>© ${new Date().getFullYear()} 3D Chess</span></div></footer>
+<footer><div>${foot.map(l => link(l, path)).join('')}<span>© ${new Date().getFullYear()} 3D Chess</span></div></footer>
 </body>
 </html>
 `;
@@ -242,8 +247,10 @@ ${body.replaceAll('<!--ad-->', AD || '')}
   <li>3D rendering by <a href="https://threejs.org/" rel="noopener">three.js</a> (MIT); move rules by <a href="https://github.com/jhlywa/chess.js" rel="noopener">chess.js</a> (BSD-2-Clause).</li>
 </ul>
 <h2>Contact</h2>
-<p>Questions, bugs or ideas? Please ${contact}.</p>
-<a class="cta" href="/">Play now</a>`,
+<p>Found a bug? Use <a href="/?report">Report a bug</a> (also in the game's menu and settings); it sends us what went wrong along with the game on screen. Questions or ideas? Please ${contact}.</p>
+${SUPPORT_URL ? `<h2>Support 3D Chess</h2>
+<p>3D Chess is free, with no paywalls. If you enjoy it, you can <a href="${esc(SUPPORT_URL)}">support it here</a>: it pays for the server and new features.</p>
+` : ''}<a class="cta" href="/">Play now</a>`,
     },
     '/privacy': {
       title: 'Privacy Policy',
@@ -251,7 +258,7 @@ ${body.replaceAll('<!--ad-->', AD || '')}
       body: `<p class="eyebrow">Legal</p>
 <h1>Privacy policy</h1>
 <p class="muted">Last updated ${UPDATED}</p>
-<p>This policy explains what 3D Chess ("we") collects when you use this site, and why. We collect only what the game needs, there are no analytics, and we don't sell your data.${ADS ? ' The site shows ads from Google AdSense: see <a href="#ads">Advertising</a>.' : ' There are no ads and no tracking.'}</p>
+<p>This policy explains what 3D Chess ("we") collects when you use this site, and why. We collect only what the game needs, we count visits without cookies (see <a href="#stats">Visit statistics</a>), and we don't sell your data.${ADS ? ' The site shows ads from Google AdSense: see <a href="#ads">Advertising</a>.' : ' There are no ads and no tracking.'}</p>
 
 <h2>What we collect</h2>
 <h3>If you play without an account</h3>
@@ -268,6 +275,10 @@ ${body.replaceAll('<!--ad-->', AD || '')}
 <p>If you use Google, we receive your Google account's ID, email address and name. We use them only to sign you in and to suggest a username. We don't get access to anything else in your Google account.</p>
 <h3>Guest accounts</h3>
 <p>Continuing as a guest creates a temporary account with a generated name and no email. It is deleted when you sign out, or after 30 days, unless you save it as a full account.</p>
+<h3>Bug reports</h3>
+<p>If you use "Report a bug", we keep what you write, the page you were on, your browser's name and version, your account name if you're signed in, recent script errors and, if you leave the box ticked, the moves of the game on screen. Reports are read only to fix problems and are deleted after 90 days.</p>
+<h3 id="stats">Visit statistics</h3>
+<p>To see which pages and features are used, we keep daily totals: views per page, how many different visitors came that day, the site that linked to us, the type of device (phone, tablet or computer), the country (as reported by our network provider) and how often actions happen, such as starting a game or solving the puzzle. To count a visitor once per day, your IP address and browser name are combined with a random value that changes every day and is never stored, and only a short hash of that is kept, in memory, until the day ends. No cookie is set, nothing is stored in your browser, and no record about you is kept: only the day's totals.</p>
 <h3>Network addresses</h3>
 <p>We use your IP address to limit abuse (for example, too many sign-ups or connections) and to play games between two accounts on the same network unrated. Addresses are kept in memory for these limits, and with a game room while it is in progress, not in your account.</p>
 
@@ -369,7 +380,7 @@ ${a.body}
   });
 
   const leaders = db.prepare(`SELECT u.name, u.rating, (SELECT COUNT(*) FROM games g WHERE g.rated = 1 AND (g.white = u.id OR g.black = u.id)) AS played
-    FROM users u WHERE u.guest = 0 AND u.rd <= 110 ORDER BY u.rating DESC LIMIT 100`); // rd <= 110: provisional ratings aren't ranked
+    FROM users u WHERE u.guest = 0 AND u.banned = 0 AND u.rd <= 110 ORDER BY u.rating DESC LIMIT 100`); // rd <= 110: provisional ratings aren't ranked
   const player = db.prepare('SELECT id, name, rating, rd, guest, created FROM users WHERE name = ?'); // name is COLLATE NOCASE
   const record = db.prepare(`SELECT COUNT(*) AS played,
       SUM((white = :id AND winner = 'w') OR (black = :id AND winner = 'b')) AS won,
@@ -516,6 +527,15 @@ ${archive.length ? `<h2>Earlier puzzles</h2>
   const gamesPerDay = perDay('games', 'ended'), signupsPerDay = perDay('users', 'created');
   const breakdown = col => db.prepare(`SELECT ${col} AS k, COUNT(*) AS n FROM games GROUP BY k ORDER BY n DESC LIMIT 12`);
   const byTc = breakdown('tc'), byReason = breakdown('reason'), byWinner = breakdown('winner');
+  const statTop = db.prepare('SELECT key AS k, SUM(n) AS n FROM stats WHERE kind = ? AND day >= ? GROUP BY key ORDER BY n DESC LIMIT ?');
+  const statDays = db.prepare(`SELECT day, SUM(CASE WHEN kind = 'visitors' THEN n ELSE 0 END) AS visitors, SUM(CASE WHEN kind = 'views' THEN n ELSE 0 END) AS views
+    FROM stats WHERE day >= ? AND kind IN ('visitors', 'views') GROUP BY day`);
+  const reports = db.prepare(`SELECT r.*, u.name, p.name AS player_name, p.banned AS player_banned FROM reports r
+    LEFT JOIN users u ON u.id = r.user_id LEFT JOIN users p ON p.name = r.player ORDER BY r.created DESC LIMIT 50`);
+  const banned = db.prepare('SELECT name FROM users WHERE banned = 1 ORDER BY name');
+  // suspends or restores an account (see /admin/ban in server.js)
+  const banForm = (name, isBanned) => `<form class="inline" method="post" action="/admin/ban"><input type="hidden" name="name" value="${esc(name)}">` +
+    `<input type="hidden" name="ban" value="${isBanned ? 0 : 1}"><button type="submit">${isBanned ? 'Unban' : 'Ban'} ${esc(name)}</button></form>`;
   const newest = db.prepare('SELECT name, created, email_verified, google_sub IS NOT NULL AS google FROM users WHERE guest = 0 ORDER BY created DESC LIMIT 15');
 
   function admin({ online, rooms }) {
@@ -530,12 +550,55 @@ ${archive.length ? `<h2>Earlier puzzles</h2>
     const counted = (title, rows, name) => `<h2>${title}</h2>` + (rows.length
       ? table('<th>' + title.split(' ')[0] + '</th><th class="num">Games</th>', rows.map(r => `<tr><td>${esc(name(r.k))}</td><td class="num">${r.n}</td></tr>`))
       : '<p class="muted">No games yet.</p>');
+    // traffic: the daily totals in the stats table (see countView in server.js)
+    const iso = ms => new Date(ms).toISOString().slice(0, 10), d30 = iso(now - 29 * DAY);
+    const perDay = Object.fromEntries(statDays.all(d30).map(r => [r.day, r]));
+    const days30 = Array.from({ length: 30 }, (_, i) => iso(now - i * DAY));
+    const visitors = n => days30.slice(0, n).reduce((a, d) => a + (perDay[d]?.visitors ?? 0), 0);
+    const views30 = days30.reduce((a, d) => a + (perDay[d]?.views ?? 0), 0), v30 = visitors(30), vPeak = Math.max(1, ...days30.map(d => perDay[d]?.visitors ?? 0));
+    const ev = Object.fromEntries(statTop.all('event', d30, 50).map(r => [r.k, r.n])), e = k => ev[k] ?? 0;
+    const pct = (a, b) => b ? `${Math.round(a / b * 100)}%` : '—';
+    const funnel = [
+      ['Visitors', v30, ''],
+      ['Started a game', e('play_computer') + e('pass_and_play') + e('friend_game_created') + e('seek'), 'computer, pass and play, friend link or quick pairing'],
+      ['Played the computer', e('play_computer'), ''],
+      ['Pass and play', e('pass_and_play'), ''],
+      ['Made a friend link', e('friend_game_created'), `${pct(e('friend_joined'), e('friend_game_created'))} of links were opened by a friend`],
+      ['Searched quick pairing', e('seek'), `${pct(2 * e('paired'), e('seek'))} found an opponent`],
+      ['Finished a game on this device', e('local_game_finished'), ''],
+      ['Finished an online game', c.games30, ''],
+      ['Started the daily puzzle', e('puzzle_started'), `${pct(e('puzzle_solved'), e('puzzle_started'))} solved it`],
+      ['Replayed a game', e('replay'), ''],
+      ['Shared a game', e('share'), ''],
+      ['Clicked Support', e('support_click'), ''],
+      ['Became a guest', e('guest_account'), ''],
+      ['Signed up', e('signup'), ''],
+    ];
+    const top = (title, kind, label = k => k, n = 15) => { const rows = statTop.all(kind, d30, n); return `<div><h3>${title}</h3>` + (rows.length
+      ? table(`<th>${title}</th><th class="num">${{ views: 'Views', source: 'Visits' }[kind] ?? 'Visitors'}</th>`, rows.map(r => `<tr><td>${esc(label(r.k))}</td><td class="num">${r.n}</td></tr>`))
+      : '<p class="muted">Nothing yet.</p>') + '</div>'; };
     return {
       title: 'Admin', description: 'Site stats.', noindex: true,
       body: `<p class="eyebrow">Admin</p>
 <h1>Stats</h1>
 <p class="muted">As of ${new Date(now).toISOString().slice(0, 16).replace('T', ' ')} UTC · <a href="/admin">Refresh</a></p>
 <form class="signout" method="post" action="/admin/logout"><button type="submit">Sign out</button></form>
+<h2>Traffic</h2>
+<p class="muted">Counted without cookies; a visitor is counted once a day. Bots are left out.</p>
+<div class="stats">${stat(visitors(1), 'Visitors today')}${stat(visitors(7), 'Visitors, 7 days')}${stat(v30, 'Visitors, 30 days')}${stat(views30, 'Page views, 30 days')}</div>
+<h2>What players do</h2>
+<p class="muted">Last 30 days, with each action per 100 visitors.</p>
+${table('<th>Action</th><th class="num">Count</th><th class="num">Per 100 visitors</th><th class="hide-sm"></th>', funnel.map(([label, n, note]) =>
+  `<tr><td>${label}</td><td class="num">${n}</td><td class="num">${v30 ? Math.round(n / v30 * 100) : '—'}</td><td class="hide-sm muted">${esc(note)}</td></tr>`))}
+<h2>Last 30 days</h2>
+${table('<th>Day (UTC)</th><th class="num">Visitors</th><th></th><th class="num">Views</th>', days30.map(d =>
+  `<tr><td>${d}</td><td class="num">${perDay[d]?.visitors ?? 0}</td><td><span class="bar" style="width:${Math.round((perDay[d]?.visitors ?? 0) / vPeak * 100)}%"></span></td><td class="num">${perDay[d]?.views ?? 0}</td></tr>`))}
+<div class="split">
+${top('Page', 'views')}
+${top('Source', 'source')}
+${top('Device', 'device', k => k[0].toUpperCase() + k.slice(1))}
+${top('Country', 'country', k => { try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(k); } catch { return k; } })}
+</div>
 <h2>Now</h2>
 <div class="stats">${stat(online, 'Connected players')}${stat(rooms, 'Live rooms')}${stat(c.active1, 'Active, last 24 h')}${stat(c.active7, 'Active, last 7 days')}</div>
 <h2>Accounts</h2>
@@ -548,6 +611,15 @@ ${table('<th>Day (UTC)</th><th class="num">Games</th><th></th><th class="num">Si
 ${counted('Results', byWinner.all(), k => ({ w: 'White won', b: 'Black won' })[k] ?? 'Draw')}
 ${counted('Clock', byTc.all(), k => k === 'none' ? 'No clock' : k)}
 ${counted('Ending', byReason.all(), k => k)}
+<h2 id="reports">Reports</h2>
+<p class="muted">Bug reports, and players reported by their opponent. Before banning, open the player's games: look for engine-like play across several games, not one good game. A ban signs them out, stops them signing in or playing, and takes them off the leaderboard.</p>
+${(() => { const rs = reports.all(); return rs.length ? rs.map(r => `<details class="report"><summary>${r.player ? '<span class="tag">Player</span> ' : ''}<b>${esc(r.message.slice(0, 90))}${r.message.length > 90 ? '…' : ''}</b> <span class="muted">· ${r.name ? esc(r.name) : 'signed out'} · ${new Date(r.created).toISOString().slice(0, 16).replace('T', ' ')} UTC</span></summary>
+${r.player ? `<p>Reported player: ${r.player_name ? `${playerLink(r.player_name)}${r.player_banned ? ' <span class="tag">banned</span>' : ''} ${banForm(r.player_name, r.player_banned)}` : `${esc(r.player)} (account no longer exists)`}</p>` : ''}
+<p>${esc(r.message)}</p>
+<p class="muted">Page: ${esc(r.page || '—')}<br>Browser: ${esc(r.ua || '—')}</p>
+${r.game ? `<pre>${esc(r.game)}</pre>` : ''}${r.errors ? `<p class="muted">Script errors:</p><pre>${esc(r.errors)}</pre>` : ''}</details>`).join('\n') : '<p class="muted">No reports. Reports are deleted after 90 days.</p>'; })()}
+<h3>Banned players</h3>
+${(() => { const b = banned.all(); return b.length ? `<p>${b.map(u => `${playerLink(u.name)} ${banForm(u.name, true)}`).join('<br>')}</p>` : '<p class="muted">None.</p>'; })()}
 <h2>Newest accounts</h2>
 ${table('<th>Player</th><th class="hide-sm">Sign-in</th><th class="num">Joined</th>', newest.all().map(u =>
   `<tr><td>${playerLink(u.name)}</td><td class="hide-sm muted">${[u.email_verified && 'verified email', u.google && 'Google'].filter(Boolean).join(', ') || '—'}</td><td class="num muted">${day(u.created)}</td></tr>`))}`,

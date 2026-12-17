@@ -19,6 +19,10 @@ Then open http://localhost:3000. The Node server (`server.js`) serves the game, 
 
 The site runs on the shared VPS behind its Traefik: `Dockerfile`, `docker-compose.yml` (the container, with the Traefik labels for `DOMAIN`) and `deploy/` (deploy and backup scripts). [DEPLOY.md](DEPLOY.md) covers DNS, settings, deploying, backups, email, Google sign-in, and what to do after launch. Production settings are listed in `.env.example`. `GET /healthz` answers `ok` for monitors.
 
+### Getting listed
+
+[listing-kit/](listing-kit/README.md) has the text and images for AlternativeTo, itch.io, Reddit and Product Hunt. `npm run itch` builds `dist/3d-chess-itch.zip`, a copy that runs without the server (computer and pass-and-play) for an itch.io HTML5 upload.
+
 ### Browser libraries (`vendor/`)
 
 three.js, chess.js and Stockfish are copied from `node_modules` into `vendor/` (committed), so the site serves its own scripts and its Content Security Policy allows scripts only from itself. Their versions are pinned in `package.json` and checked against `package-lock.json`'s integrity hashes on install. After changing one, run:
@@ -64,6 +68,7 @@ Ads are off until `ADSENSE_CLIENT` is set; until then the page loads no ad scrip
 | `ADSENSE_CLIENT` | Your publisher id, e.g. `ca-pub-1234567890123456` |
 | `ADSENSE_SLOT_MENU` | A display ad unit id for the Menu |
 | `ADSENSE_SLOT_PAGE` | A display ad unit id for the content pages |
+| `SUPPORT_URL` | Optional `https://` donation page (Ko-fi, Buy Me a Coffee, …): a Support link in the footer, About page and game-over dialog |
 
 Ads appear only where nobody is playing: in the Menu (the script loads the first time it opens) and on How to play, About, the leaderboard and profiles. There are none during a game, on the game-over screen, or on the privacy, terms and 404 pages. Each slot is labelled "Advertisement", has room reserved so the page doesn't jump, and is hidden when Google has no ad to show. With ads on, the server also serves `/ads.txt`, the security policy allows Google's ad hosts, and the privacy policy gains an Advertising section.
 

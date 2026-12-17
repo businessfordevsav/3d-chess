@@ -322,11 +322,62 @@ try {
   assert.equal((await (await fetch(BASE + '/api/puzzles/latest')).json()).day, today, 'the menu\'s Daily puzzle button');
   const puzPage = await (await fetch(BASE + '/puzzle')).text();
   assert.match(puzPage, /<h1>White to move and mate in 3<\/h1>/);
+  const css = puzPage.match(/href="(\/pages\.css\?v=[0-9a-f]{10})"/)?.[1];
+  assert.ok(css, 'the stylesheet link is versioned, so a deploy reaches browsers that cached the old one');
+  assert.equal((await fetch(BASE + css)).status, 200);
   assert.match(puzPage, /<b>Rh4\+<\/b> <span class="muted">Rh5<\/span>/);
   assert.match(puzPage, new RegExp(`href="/\\?puzzle=${today}"`));
   assert.equal((await fetch(BASE + '/puzzle/' + today, { redirect: 'manual' })).headers.get('location'), '/puzzle');
   assert.equal((await fetch(BASE + '/puzzle/2001-01-01')).status, 404);
   for (const p of ['/play-chess-against-computer', '/play-chess-with-friends']) assert.equal((await fetch(BASE + p)).status, 200, p);
+  // IndexNow's proof of ownership: the key, at /<key>.txt
+  assert.equal(await (await fetch(BASE + '/9ccd1fee3b1c59007a96b46363ce1eda.txt')).text(), '9ccd1fee3b1c59007a96b46363ce1eda');
+
+  // "Report a bug": stored with the reporter's account and browser, checked and rate-limited per network
+  const report = (body, headers = {}) => fetch(BASE + '/api/report', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': '10.77.0.1', ...headers }, body: JSON.stringify(body) });
+  const reporter = guestCookie();
+  assert.equal((await report({ message: 'The knight jumped to the wrong square', page: '/ (Pass and play)', game: '1. e4 *', errors: 'x is undefined' },
+    { cookie: reporter, 'user-agent': 'TestBrowser/1' })).status, 201);
+  assert.equal((await report({ message: 'hey' })).status, 400, 'too short');
+  assert.equal((await report({ message: 'x'.repeat(2001) })).status, 400, 'too long');
+  assert.equal((await report({ message: 42 })).status, 400, 'not a string');
+  assert.equal((await fetch(BASE + '/api/report', { method: 'POST', body: 'message=hello+there' })).status, 415, 'a plain form post (CSRF) is refused');
+  const rdb = new DatabaseSync(DB_FILE);
+  const rep = rdb.prepare('SELECT r.*, u.name FROM reports r LEFT JOIN users u ON u.id = r.user_id').get();
+  assert.deepEqual([rep.message, rep.page, rep.game, rep.errors, rep.ua, !!rep.name], ['The knight jumped to the wrong square', '/ (Pass and play)', '1. e4 *', 'x is undefined', 'TestBrowser/1', true]);
+  for (let i = 0; i < 4; i++) await report({ message: `report number ${i}` });
+  assert.equal((await report({ message: 'one too many' })).status, 429, 'five reports an hour per network');
+  // deleting the account keeps the report but drops the link to the account
+  const { user: who } = await (await fetch(BASE + '/api/me', { headers: { cookie: reporter } })).json();
+  assert.equal((await fetch(BASE + '/api/account/delete', { method: 'POST', headers: { 'content-type': 'application/json', cookie: reporter },
+    body: JSON.stringify({ confirm: who.name }) })).status, 200);
+  assert.deepEqual({ ...rdb.prepare('SELECT user_id FROM reports WHERE id = ?').get(rep.id) }, { user_id: null });
+  rdb.close();
+
+  // analytics: daily totals only; a browser counts once a day, bots not at all
+  const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36';
+  const visit = (path, headers = {}) => fetch(BASE + path, { headers: { 'user-agent': CHROME, 'x-forwarded-for': '10.88.0.1', ...headers } }).then(r => r.text());
+  await visit('/', { referer: 'https://www.google.com/' });
+  await visit('/learn');
+  await visit('/?ref=itch');
+  await visit('/game/' + saved.id); // grouped as /game/:id
+  await visit('/', { 'x-forwarded-for': '104.16.0.9', 'cf-connecting-ip': '10.88.0.2', 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148', 'cf-ipcountry': 'IN' }); // through Cloudflare
+  await visit('/learn', { 'cf-ipcountry': 'US' }); // not from Cloudflare: a made-up country
+  await visit('/', { 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' });
+  await visit('/nope'); // a 404 is not a page view
+  const ev = name => fetch(BASE + '/api/event', { method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': CHROME }, body: JSON.stringify({ name }) });
+  assert.equal((await ev('puzzle_solved')).status, 204);
+  await ev('puzzle_solved');
+  await ev('drop table'); // not an event we know: ignored
+  const sdb = new DatabaseSync(DB_FILE), stat = (kind, key) => sdb.prepare('SELECT SUM(n) AS n FROM stats WHERE kind = ? AND key = ?').get(kind, key).n;
+  assert.deepEqual([stat('visitors', 'all'), stat('views', '/'), stat('views', '/learn'), stat('views', '/game/:id'), stat('views', '/nope')], [2, 3, 2, 1, null]);
+  assert.deepEqual([stat('source', 'google.com'), stat('source', 'itch'), stat('device', 'desktop'), stat('device', 'mobile'), stat('country', 'IN'), stat('country', 'US')], [1, 1, 1, 1, 1, null]);
+  assert.deepEqual([stat('event', 'puzzle_solved'), stat('event', 'drop table'), stat('event', 'friend_game_created') > 0], [2, null, true]);
+  for (let i = 0; i < 120; i++) await visit(`/?ref=spam${i}`); // a bot inventing sources: at most 100 a day get their own row
+  await visit('/?ref=' + 'x'.repeat(200)); // not a name: not counted
+  assert.equal(sdb.prepare("SELECT COUNT(*) AS n FROM stats WHERE kind = 'source' AND key != '(other)'").get().n, 100);
+  assert.equal(stat('source', '(other)'), 22); // google.com and itch came first, so spam98..spam119 share one row
+  sdb.close();
 
   console.log('rooms: all checks passed');
   for (const x of [a, b2, c, lob, s1, s2]) x.ws.close();

@@ -87,7 +87,7 @@
   button.ghost:hover:not(:disabled) { background: var(--raised); border-color: var(--line); }
   button.link { background: none; border: none; padding: 4px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
   button.link:hover:not(:disabled) { background: none; color: var(--text); }
-  select, input[type="text"], input[type="password"], input[type="email"], input:not([type]) {
+  select, textarea, input[type="text"], input[type="password"], input[type="email"], input:not([type]) {
     font: inherit; color: var(--text); background: rgba(0, 0, 0, 0.35); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 9px 11px; width: 100%;
   }
   select:disabled { opacity: .45; }
@@ -211,6 +211,7 @@
   #tcPick small { color: var(--muted); font-size: 12px; }
   #over form { display: flex; gap: 8px; justify-content: center; margin-top: 18px; }
   #overTitle { font-size: 44px; }
+  .over-support { font-size: 13px; } .over-support a, .site-links .support-link { color: var(--gold); }
   .over-mark { width: 64px; height: 64px; margin: 0 auto 10px; border-radius: 50%; display: grid; place-items: center; font: 34px/1 'Apple Symbols', 'Segoe UI Symbol', serif;
                color: var(--gold); background: var(--gold-soft); border: 1px solid rgba(212, 175, 106, .4); }
   #overReason::first-letter { text-transform: uppercase; }
@@ -393,7 +394,7 @@
       </select>
     </label>
     <label class="switch"><input type="checkbox" id="sound" checked> Sound</label>
-    <div class="row"><button id="save">Save PGN</button><button id="load" class="local-only">Load PGN</button></div>
+    <div class="row"><button id="save">Save PGN</button><button id="load" class="local-only">Load PGN</button><button id="reportBtn">Report a bug</button><button id="reportPlayerBtn" class="online-only">Report player</button></div>
     <input type="file" id="pgnFile" accept=".pgn,text/plain" hidden>
   </section>
 </aside>
@@ -423,7 +424,7 @@
       <p id="seekStatus" hidden><span class="spinner" aria-hidden="true"></span>Looking for an opponent… <button id="cancelSeek" class="link">Cancel</button></p>
       <button id="friendBtn" class="choice wide"><b>Play a friend</b><small>Make a private link and send it to them</small></button>
     </div>
-    <p id="lobbyOffline" hidden>Online play needs the game server. Run <code>npm start</code> and open http://localhost:3000.</p>
+    <p id="lobbyOffline" hidden>Play friends and rated games online at <a href="https://tridimensionalchess.io" target="_blank" rel="noopener">tridimensionalchess.io</a>. (Developing locally? Run <code>npm start</code>.)</p>
     <h2>On this device</h2>
     <div class="choice-row">
       <button id="vsCpu" class="choice"><b>Play the computer</b><small>Stockfish, four levels</small></button>
@@ -436,7 +437,7 @@
     </div>
     <button id="closeLobby" class="link">Back to the board</button>
     <aside id="menuAd" aria-label="Advertisement" hidden><span>Advertisement</span></aside>
-    <nav class="site-links" aria-label="More"><a href="/learn">Learn</a><a href="/leaderboard">Leaderboard</a><a href="/how-to-play">How to play</a><a href="/about">About</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>
+    <nav class="site-links" aria-label="More"><a href="/learn">Learn</a><a href="/leaderboard">Leaderboard</a><a href="/how-to-play">How to play</a><a href="/about">About</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/?report" class="report-link">Report a bug</a><a class="support-link" hidden>Support 3D Chess</a></nav>
   </div>
 </div>
 
@@ -497,7 +498,7 @@
       <button class="primary wide">Save new password</button>
     </form>
     <button type="button" id="authCancel" class="link" style="align-self: center">Close</button>
-    <nav class="site-links" aria-label="More" style="margin-top: 0"><a href="/learn">Learn</a><a href="/leaderboard">Leaderboard</a><a href="/how-to-play">How to play</a><a href="/about">About</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>
+    <nav class="site-links" aria-label="More" style="margin-top: 0"><a href="/learn">Learn</a><a href="/leaderboard">Leaderboard</a><a href="/how-to-play">How to play</a><a href="/about">About</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/?report" class="report-link">Report a bug</a><a class="support-link" hidden>Support 3D Chess</a></nav>
   </div>
 </dialog>
 <dialog id="settings">
@@ -580,6 +581,7 @@
   <div id="overMark" class="over-mark" aria-hidden="true"></div>
   <h2 id="overTitle"></h2>
   <p id="overReason"></p>
+  <p class="over-support" hidden>Enjoying 3D Chess? It's free; <a class="support-link">support it</a> to keep it that way.</p>
   <form method="dialog"><button value="" class="ghost">View board</button><button type="button" id="shareGame" class="ghost" hidden>Share</button><button id="again" value="again" class="primary"></button></form>
 </dialog>
 <div id="toasts" aria-live="polite"></div>
@@ -588,6 +590,18 @@
   <h2 id="confirmTitle"></h2>
   <p id="confirmText"></p>
   <form method="dialog"><button value="" class="ghost">Cancel</button><button id="confirmOk" value="ok"></button></form>
+</dialog>
+<dialog id="reportDlg">
+  <div class="settings">
+    <h2>Report a bug</h2>
+    <form id="reportForm" novalidate>
+      <label>What went wrong?<textarea id="reportText" rows="5" maxlength="2000" placeholder="What you did, what you expected, and what happened instead"></textarea></label>
+      <label class="switch" style="display: flex" id="reportPlayerRow"><input type="checkbox" id="reportPlayer"> <span></span></label>
+      <label class="switch" style="display: flex"><input type="checkbox" id="reportGame" checked> Include the moves of the game on screen</label>
+      <p class="err" role="alert"></p>
+      <div class="row" style="justify-content: flex-end"><button type="button" class="ghost" id="reportCancel">Cancel</button><button class="primary">Send report</button></div>
+    </form>
+  </div>
 </dialog>
 <dialog id="promo">
   <h2>Promote to</h2>
@@ -605,14 +619,24 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Chess } from 'chess.js';
 
+// anonymous counts for the site's own stats (/admin): an action's name and nothing else, no cookie or ID
+const track = name => fetch('/api/event', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }), keepalive: true }).catch(() => {});
+
+// the last few script errors, sent along with a bug report
+const recentErrors = [];
+const noteError = msg => { recentErrors.push(`${new Date().toISOString().slice(11, 19)} ${msg}`.slice(0, 300)); recentErrors.splice(0, recentErrors.length - 5); };
+addEventListener('error', e => noteError(e.message || 'a file failed to load'));
+addEventListener('unhandledrejection', e => noteError(String(e.reason?.message ?? e.reason)));
+
 const game = new Chess();
+let viewOnly = false; // a replayed game or a puzzle: never autosaved over your own game
 
 // --- scene ---
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 100);
 camera.position.set(0, 10, 10);
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }); // transparent: the page's gradient shows behind the board
-renderer.setPixelRatio(devicePixelRatio);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); // 3x phones cost 2.25x the pixels for no visible gain
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -622,6 +646,10 @@ document.body.appendChild(renderer.domElement);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 Object.assign(controls, { enableDamping: true, enablePan: false, minDistance: 6, maxDistance: 36, maxPolarAngle: Math.PI / 2.2 });
+// draw only when something changed: an idle board costs nothing, instead of 60 shadowed frames a second
+let dirty = true;
+const redraw = () => { dirty = true; };
+controls.addEventListener('change', redraw);
 
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture; // soft reflections on the lacquer
 scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 0.4));
@@ -678,6 +706,7 @@ function applyTheme(name) {
   document.documentElement.style.setProperty('--scene-bg', '#' + t.bg.toString(16).padStart(6, '0'));
   frame.visible = !useRealBoard();
   if (realBoard) realBoard.visible = useRealBoard();
+  redraw();
 }
 const restoreSelect = (el, key) => { const v = store.get(key); if ([...el.options].some(o => o.value === v)) el.value = v; };
 restoreSelect(themeEl, 'theme');
@@ -748,6 +777,7 @@ scene.add(pieceGroup);
 // ponytail: animates the old meshes, then rebuilds every piece; fine at 32 pieces
 function syncPieces() {
   pieceGroup.clear();
+  redraw();
   if (!realSet) return; // model still loading; its onload calls us again
   for (const p of game.board().flat()) if (p) {
     const g = makePiece(p.type, p.color);
@@ -765,6 +795,7 @@ const tween = (ms, step) => new Promise(done => {
   const frame = now => {
     const t = Math.min(1, (now - t0) / ms);
     step(ease(t), t);
+    redraw();
     t < 1 ? requestAnimationFrame(frame) : done();
   };
   requestAnimationFrame(frame);
@@ -894,6 +925,7 @@ function paint() {
   }
   if (selected) tint(selected, 0x5fa8d3);
   for (const m of targets) tint(m.to, m.captured ? 0xd9734a : 0x7cc47f);
+  redraw();
 }
 
 // --- results, move list, game-over screen ---
@@ -944,6 +976,7 @@ const over = document.getElementById('over'), againBtn = document.getElementById
 let shownOver = null; // which finished game the dialog was last shown for
 // the phone's share sheet where there is one, otherwise the clipboard
 function shareLink(url, title) {
+  track('share');
   if (navigator.share) return navigator.share({ url, title }).catch(() => {});
   navigator.clipboard?.writeText(url).then(() => toast('Link copied. Paste it anywhere to share the game.'), () => toast(url, 'info', 10000));
 }
@@ -960,7 +993,7 @@ function showOver(r) {
   btn('shareGame').onclick = () => shareLink(`${location.origin}/game/${r.gameId}`, `${resultTitle(r)} on 3D Chess`);
   if (!over.open) ask(over).then(v => {
     if (v !== 'again') return;
-    online ? send({ t: 'rematch' }) : restart(() => game.reset());
+    online ? send({ t: 'rematch' }) : restart(() => { viewOnly = false; game.reset(); });
   });
 }
 
@@ -970,7 +1003,7 @@ function update() {
   paint();
   showCaptured();
   showMoves();
-  if (!online) store.set('pgn', game.pgn()); // autosave, restored on reload
+  if (!online && !viewOnly) store.set('pgn', currentResult() ? '' : game.pgn()); // autosave the game in progress, restored on reload
   const res = currentResult();
   let text = res ? (res.winner || res.reason === 'aborted' ? `${resultTitle(res)} · ${resultReason(res)}` : resultReason(res))
     : `${NAME[game.turn()]} to move${game.inCheck() ? ' (check!)' : ''}`;
@@ -1001,6 +1034,7 @@ function update() {
   statusEl.textContent = statusEl.title = baseStatus = text;
   const key = res && game.pgn() + res.reason;
   if (key && key !== shownOver && btn('lobby').hidden) {
+    if (!online && !viewOnly) track('local_game_finished'); // not a replay or a puzzle
     shownOver = key;
     setTimeout(() => { // after the last move lands, and only if that game is still the one on the board
       const now = currentResult();
@@ -1034,8 +1068,10 @@ async function startPuzzle(day) {
   btn('lobby').hidden = true;
   modeEl.value = '2p';
   shownOver = null;
+  viewOnly = true;
   await restart(() => game.load(r.fen));
   puzzle = { day, solution: r.solution, i: 0, color: game.turn() };
+  track('puzzle_started');
   toast(`Puzzle: ${puzzle.color === 'w' ? 'White' : 'Black'} to move. Find the best move.`, 'info', 6000);
 }
 async function puzzleStep(m) {
@@ -1051,6 +1087,7 @@ async function puzzleStep(m) {
   puzzle.i++;
   if (puzzle.i >= puzzle.solution.length || game.isCheckmate()) {
     puzzle = null;
+    track('puzzle_solved');
     return toast('Puzzle solved! A new one arrives every day.', 'info', 7000);
   }
   const reply = puzzle.solution[puzzle.i++];
@@ -1088,12 +1125,17 @@ renderer.domElement.addEventListener('pointerup', e => {
   if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
   ptr.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   ray.setFromCamera(ptr, camera);
-  const hit = ray.intersectObjects([pieceGroup, ...Object.values(squares)], true)[0];
-  let o = hit?.object;
-  while (o && !o.userData.sq) o = o.parent;
-  if (o) onSquare(o.userData.sq);
+  const sqs = ray.intersectObjects([pieceGroup, ...Object.values(squares)], true).map(h => {
+    let o = h.object;
+    while (o && !o.userData.sq) o = o.parent;
+    return o?.userData.sq;
+  }).filter(Boolean);
+  // a tall piece can stand in front of the square you meant: take the first one you can act on, else the nearest
+  const sq = sqs.find(s => targets.some(m => m.to === s) || game.get(s)?.color === game.turn()) ?? sqs[0];
+  if (sq) onSquare(sq);
 });
 
+const resumeSaved = () => { viewOnly = false; try { game.loadPgn(store.get('pgn') ?? ''); if (localResult()) game.reset(); } catch { game.reset(); } }; // a finished game isn't resumed
 async function restart(fn) {
   if (busy) return;
   busy = true;
@@ -1111,9 +1153,9 @@ document.getElementById('undo').onclick = () => restart(() => {
 });
 document.getElementById('reset').onclick = async () => {
   if (game.history().length && !currentResult() && !await askConfirm('Start a new game?', 'The current game will be lost.', 'New game')) return;
-  restart(() => game.reset());
+  restart(() => { viewOnly = false; game.reset(); });
 };
-document.getElementById('flip').onclick = () => restart(flipCamera);
+document.getElementById('flip').onclick = async () => { const p = puzzle; await restart(flipCamera); puzzle = p; }; // turning the board doesn't end a puzzle
 autoflip.onchange = modeEl.onchange = sideEl.onchange = () => restart(() => {});
 themeEl.onchange = () => { store.set('theme', themeEl.value); applyTheme(themeEl.value); paint(); };
 soundEl.onchange = () => store.set('sound', soundEl.checked ? 'on' : 'off');
@@ -1133,7 +1175,7 @@ pgnFile.onchange = async () => {
   pgnFile.value = ''; // lets the same file be picked again
   if (!text) return;
   try { new Chess().loadPgn(text); } catch { return toast("That file isn't a PGN this game can read.", 'error'); } // validate on a scratch board first
-  restart(() => game.loadPgn(text));
+  restart(() => { viewOnly = false; game.loadPgn(text); });
 };
 
 // --- online play: private 1v1 rooms on the game server (server.js) ---
@@ -1155,7 +1197,11 @@ function connect(hello) {
   const ws = net = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
   ws.onopen = () => send(hello());
   ws.onmessage = e => onServer(JSON.parse(e.data));
-  ws.onerror = () => { if (!online) { btn('lobbyOnline').hidden = true; btn('lobbyOffline').hidden = false; } };
+  ws.onerror = () => { // no server (the itch.io copy): local play only, and nowhere to send a bug report
+    if (online) return;
+    for (const el of [btn('lobbyOnline'), btn('puzzleBtn'), btn('reportBtn'), ...document.querySelectorAll('.report-link')]) el.hidden = true;
+    btn('lobbyOffline').hidden = false;
+  };
   ws.onclose = () => { if (online && net === ws) setTimeout(() => connect(rejoin), 1000); }; // keep trying to get back in
 }
 const rejoin = () => ({ t: 'join', room: online.room, token: seatStore.get('seat:' + online.room) });
@@ -1234,13 +1280,14 @@ function showLobbyGames(games) {
     return li;
   }));
 }
-for (const b of document.querySelectorAll('#seekBtns button')) b.onclick = async () => { if (await ensurePlayer()) toServer({ t: 'seek', tc: b.dataset.tc }); };
+for (const b of document.querySelectorAll('#seekBtns button')) b.onclick = async () => { if (await ensurePlayer()) { track('seek'); toServer({ t: 'seek', tc: b.dataset.tc }); } };
 btn('cancelSeek').onclick = () => send({ t: 'cancelSeek' });
 btn('friendBtn').onclick = async () => {
   const tc = await ask(document.getElementById('tcPick'));
   if (tc && await ensurePlayer()) toServer({ t: 'create', tc });
 };
-const playLocal = mode => { send({ t: 'cancelSeek' }); btn('lobby').hidden = true; modeEl.value = mode; restart(() => {}); };
+// from a replay or a puzzle, playing goes back to your own saved game
+const playLocal = mode => { track(mode === '2p' ? 'pass_and_play' : 'play_computer'); send({ t: 'cancelSeek' }); btn('lobby').hidden = true; modeEl.value = mode; restart(() => { if (viewOnly) resumeSaved(); }); };
 btn('vsCpu').onclick = () => playLocal(modeEl.value === '2p' ? 'medium' : modeEl.value);
 btn('local2p').onclick = () => playLocal('2p');
 btn('puzzleBtn').onclick = () => { send({ t: 'cancelSeek' }); startPuzzle('latest'); };
@@ -1319,10 +1366,41 @@ async function enterSite() {
   if (/^\d{4}-\d{2}-\d{2}$/.test(params.get('puzzle') ?? '')) return startPuzzle(params.get('puzzle'));
   if (params.get('play') === 'computer') return idle().then(() => playLocal(modeEl.value === '2p' ? 'medium' : modeEl.value)); // from the landing pages
   if (params.get('play') === 'friend') { showLobby(); return btn('friendBtn').click(); }
+  if (params.has('report')) { history.replaceState(null, '', '/'); showLobby(); return openReport(); } // "Report a bug" on the site's pages
   if (!linkRoom) return showLobby();
   if (!seatStore.get('seat:' + linkRoom)) await ensurePlayer(); // to take the free seat; without an account the link still lets you watch
   connect(() => ({ t: 'join', room: linkRoom, token: seatStore.get('seat:' + linkRoom) }));
 }
+
+// --- report a bug: what the player writes, where they were, the game on screen and recent script errors ---
+// the opponent in an online game you're playing, for "Report player"
+const opponentName = () => online?.color && online.players?.[otherColor(online.color)]?.name;
+function openReport(aboutPlayer = false) {
+  const f = btn('reportForm'), opp = opponentName();
+  f.reset();
+  formMsg(f);
+  btn('reportPlayerRow').hidden = !opp;
+  btn('reportPlayerRow').querySelector('span').textContent = `Report ${opp} for cheating (engine help) or bad behaviour`;
+  btn('reportPlayer').checked = !!opp && aboutPlayer;
+  btn('reportDlg').querySelector('h2').textContent = aboutPlayer ? 'Report a player' : 'Report a bug';
+  btn('reportText').placeholder = aboutPlayer ? 'What happened? For cheating, say which moves looked like engine moves.' : 'What you did, what you expected, and what happened instead';
+  btn('reportDlg').showModal();
+}
+btn('reportBtn').onclick = () => openReport();
+btn('reportPlayerBtn').onclick = () => openReport(true);
+for (const a of document.querySelectorAll('.report-link')) a.onclick = e => { e.preventDefault(); openReport(); };
+btn('reportCancel').onclick = () => btn('reportDlg').close();
+btn('reportForm').onsubmit = e => { e.preventDefault(); const f = e.target; busyForm(f, async () => {
+  const message = btn('reportText').value.trim();
+  if (message.length < 5) return formMsg(f, 'Describe the problem in a few words.');
+  const where = online ? `online, ${online.color ? 'playing ' + NAME[online.color] : 'watching'}` : puzzle ? 'puzzle' : modeEl.selectedOptions[0]?.text;
+  const r = await api('/api/report', { message, page: `${location.pathname} (${where}) · ${innerWidth}×${innerHeight}`,
+    game: btn('reportGame').checked ? `${game.pgn()}\nFEN ${game.fen()}` : '', errors: recentErrors.join('\n'),
+    player: btn('reportPlayer').checked ? opponentName() ?? '' : '' });
+  if (!r.ok) return formMsg(f, r.error);
+  btn('reportDlg').close();
+  toast('Thanks! Your report was sent.');
+}); };
 
 // --- accounts: sign in, create account, password reset, account settings ---
 let me = null, resetToken = null;
@@ -1462,8 +1540,9 @@ btn('resetForm').onsubmit = e => { e.preventDefault(); const f = e.target; busyF
 const params = new URLSearchParams(location.search);
 if (params.size) history.replaceState(null, '', location.pathname);
 const AUTH_NOTES = { google: 'Signed in with Google.', 'google-linked': 'Google is now connected to your account.', failed: "Google sign-in didn't work. Try again.",
-  'google-in-use': 'That Google account is already connected to another player.', 'google-saved': 'Your account is saved and connected to Google.', 'google-off': 'Google sign-in is not set up on this server.', 'too-many': 'Too many new accounts from your network. Try again later.' };
-if (params.get('auth')) toast(AUTH_NOTES[params.get('auth')] ?? 'Done.', ['failed', 'google-in-use', 'google-off', 'too-many'].includes(params.get('auth')) ? 'error' : 'info');
+  'google-in-use': 'That Google account is already connected to another player.', 'google-saved': 'Your account is saved and connected to Google.', 'google-off': 'Google sign-in is not set up on this server.', 'too-many': 'Too many new accounts from your network. Try again later.',
+  suspended: 'This account is suspended for breaking the fair-play rules.' };
+if (params.get('auth')) toast(AUTH_NOTES[params.get('auth')] ?? 'Done.', ['failed', 'google-in-use', 'google-off', 'too-many', 'suspended'].includes(params.get('auth')) ? 'error' : 'info');
 if (params.get('verify')) api('/api/verify', { token: params.get('verify') }).then(r => toast(r.ok ? 'Email confirmed. Thanks!' : r.error, r.ok ? 'info' : 'error', 7000));
 if (params.get('reset')) {
   resetToken = params.get('reset');
@@ -1475,6 +1554,10 @@ try { const n = sessionStorage.getItem('notice'); if (n) { sessionStorage.remove
 Promise.all([api('/api/config').catch(() => ({})), api('/api/me')]).then(([config, r]) => {
   googleOn = !!config.google;
   adsConfig = config.ads ?? null;
+  if (/^https:\/\//.test(config.support ?? '')) for (const a of document.querySelectorAll('.support-link')) {
+    Object.assign(a, { href: config.support, target: '_blank', rel: 'noopener', hidden: false, onclick: () => track('support_click') });
+    a.closest('.over-support')?.removeAttribute('hidden');
+  }
   if (r.status === 404) return enterSite(); // no game server (static hosting): no accounts, local play only
   me = r.user;
   if (me) enterSite();
@@ -1587,6 +1670,8 @@ async function replayGame(id) {
   btn('lobby').hidden = true;
   modeEl.value = '2p';
   shownOver = null;
+  viewOnly = true;
+  track('replay');
   restart(() => game.loadPgn(r.pgn));
 }
 async function openProfile(name) {
@@ -1639,11 +1724,12 @@ addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
   fitCamera();
+  redraw();
 });
 fitCamera();
 
-restart(() => { if (!linkRoom) try { game.loadPgn(store.get('pgn') ?? ''); } catch {} }); // resume the autosaved local game (not on a game link)
-renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+restart(() => { if (!linkRoom) resumeSaved(); }); // resume the autosaved local game (not on a game link)
+renderer.setAnimationLoop(() => { controls.update(); if (dirty) { dirty = false; renderer.render(scene, camera); } });
 Object.assign(window, { game, restart }); // console debugging: restart(() => game.load(fen))
 </script>
 </body>

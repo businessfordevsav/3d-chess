@@ -6,7 +6,8 @@
     "start": "node --no-warnings server.js",
     "dev": "node --watch --no-warnings server.js",
     "test": "node --no-warnings test-rooms.mjs && node --no-warnings test-security.mjs && node --no-warnings test-accounts.mjs",
-    "vendor": "node vendor.mjs"
+    "vendor": "node vendor.mjs",
+    "itch": "node itch.mjs"
   },
   "engines": {
     "node": ">=22.13"

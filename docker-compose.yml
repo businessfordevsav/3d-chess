@@ -23,7 +23,7 @@ services:
       - "traefik.http.routers.chess.rule=Host(`${DOMAIN:?set DOMAIN in .env}`)"
       - "traefik.http.routers.chess.entrypoints=websecure"
       - "traefik.http.routers.chess.tls.certresolver=letsencrypt"
-      - "traefik.http.routers.chess.middlewares=chess-hsts"
+      - "traefik.http.routers.chess.middlewares=chess-hsts" # requests per address are limited in the app, which knows visitors behind Cloudflare
       - "traefik.http.services.chess.loadbalancer.server.port=3000"
       # browsers remember to use HTTPS for a year
       - "traefik.http.middlewares.chess-hsts.headers.stsSeconds=31536000"
