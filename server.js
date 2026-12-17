@@ -177,7 +177,7 @@ function count(kind, key) {
 const BOT = /bot|crawl|spider|slurp|preview|lighthouse|headless|monitor|curl|wget|python|java\/|go-http|node|axios|facebookexternalhit|embedly|whatsapp/i;
 const isBot = req => { const ua = req.headers['user-agent']; return !ua || BOT.test(ua); };
 // the client's own actions, from /api/event; anything else is ignored
-const EVENTS = new Set(['play_computer', 'pass_and_play', 'local_game_finished', 'puzzle_started', 'puzzle_solved', 'replay', 'share', 'seek']);
+const EVENTS = new Set(['play_computer', 'pass_and_play', 'local_game_finished', 'puzzle_started', 'puzzle_solved', 'replay', 'share', 'seek', 'support_click']);
 let visitorDay = { day: '', salt: '', seen: new Set() }; // ponytail: in memory, so a restart counts that day's earlier visitors again
 function countView(req, path, url) {
   if (req.method !== 'GET' || isBot(req) || /prefetch|prerender/.test(req.headers['sec-purpose'] ?? req.headers.purpose ?? '')) return;
@@ -302,6 +302,9 @@ const redirect = (res, to) => res.writeHead(302, { Location: to, 'Cache-Control'
 const slot = v => /^\d{5,20}$/.test(v ?? '') ? v : null;
 const ADS = /^ca-pub-\d{10,20}$/.test(process.env.ADSENSE_CLIENT ?? '')
   ? { client: process.env.ADSENSE_CLIENT, menu: slot(process.env.ADSENSE_SLOT_MENU), page: slot(process.env.ADSENSE_SLOT_PAGE) } : null;
+// a "Support 3D Chess" link (Ko-fi, Buy Me a Coffee, Patreon, GitHub Sponsors…): hidden unless SUPPORT_URL is set
+const SUPPORT_URL = /^https:\/\/[^\s"'<>]+$/.test(process.env.SUPPORT_URL ?? '') ? process.env.SUPPORT_URL : null;
+if (process.env.SUPPORT_URL && !SUPPORT_URL) console.warn('warning: SUPPORT_URL should be an https:// link; the Support link is off');
 if (process.env.ADSENSE_CLIENT && !ADS) console.warn('warning: ADSENSE_CLIENT should look like ca-pub-1234567890123456; ads are off');
 // the hosts AdSense loads scripts, ad frames, pixels and its consent message from
 const AD_HOSTS = 'https://*.googlesyndication.com https://*.google.com https://*.gstatic.com https://*.doubleclick.net https://*.adtrafficquality.google';
@@ -510,7 +513,7 @@ async function api(req, res, path) {
   }
   if (req.method === 'GET') {
     if (path === '/api/me') return json(res, 200, { user: selfUser(userFromReq(req)) });
-    if (path === '/api/config') return json(res, 200, { google: !!GOOGLE.id, ads: ADS?.menu ? { client: ADS.client, slot: ADS.menu } : null });
+    if (path === '/api/config') return json(res, 200, { google: !!GOOGLE.id, ads: ADS?.menu ? { client: ADS.client, slot: ADS.menu } : null, support: SUPPORT_URL });
     if (path === '/api/usernames/check' || path === '/api/usernames/suggest') {
       if (!usernameLimit(clientIp(req))) return json(res, 429, { error: 'Slow down a little.' });
       if (path.endsWith('suggest')) return json(res, 200, { name: generateUsername() });
@@ -751,7 +754,7 @@ ${pages.sitemap().map(([p, last]) => `  <url><loc>${APP_URL}${p}</loc><lastmod>$
 </urlset>
 `;
 // how to play, about, privacy, terms, leaderboard and /u/<name> profiles (see pages.js)
-const pages = sitePages(db, APP_URL, process.env.CONTACT_EMAIL, ADS);
+const pages = sitePages(db, APP_URL, process.env.CONTACT_EMAIL, ADS, SUPPORT_URL);
 
 const server = createServer(async (req, res) => {
   for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);

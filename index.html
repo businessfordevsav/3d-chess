@@ -211,6 +211,7 @@
   #tcPick small { color: var(--muted); font-size: 12px; }
   #over form { display: flex; gap: 8px; justify-content: center; margin-top: 18px; }
   #overTitle { font-size: 44px; }
+  .over-support { font-size: 13px; } .over-support a, .site-links .support-link { color: var(--gold); }
   .over-mark { width: 64px; height: 64px; margin: 0 auto 10px; border-radius: 50%; display: grid; place-items: center; font: 34px/1 'Apple Symbols', 'Segoe UI Symbol', serif;
                color: var(--gold); background: var(--gold-soft); border: 1px solid rgba(212, 175, 106, .4); }
   #overReason::first-letter { text-transform: uppercase; }
@@ -436,7 +437,7 @@
     </div>
     <button id="closeLobby" class="link">Back to the board</button>
     <aside id="menuAd" aria-label="Advertisement" hidden><span>Advertisement</span></aside>
-    <nav class="site-links" aria-label="More"><a href="/learn">Learn</a><a href="/leaderboard">Leaderboard</a><a href="/how-to-play">How to play</a><a href="/about">About</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/?report" class="report-link">Report a bug</a></nav>
+    <nav class="site-links" aria-label="More"><a href="/learn">Learn</a><a href="/leaderboard">Leaderboard</a><a href="/how-to-play">How to play</a><a href="/about">About</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/?report" class="report-link">Report a bug</a><a class="support-link" hidden>Support 3D Chess</a></nav>
   </div>
 </div>
 
@@ -497,7 +498,7 @@
       <button class="primary wide">Save new password</button>
     </form>
     <button type="button" id="authCancel" class="link" style="align-self: center">Close</button>
-    <nav class="site-links" aria-label="More" style="margin-top: 0"><a href="/learn">Learn</a><a href="/leaderboard">Leaderboard</a><a href="/how-to-play">How to play</a><a href="/about">About</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/?report" class="report-link">Report a bug</a></nav>
+    <nav class="site-links" aria-label="More" style="margin-top: 0"><a href="/learn">Learn</a><a href="/leaderboard">Leaderboard</a><a href="/how-to-play">How to play</a><a href="/about">About</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/?report" class="report-link">Report a bug</a><a class="support-link" hidden>Support 3D Chess</a></nav>
   </div>
 </dialog>
 <dialog id="settings">
@@ -580,6 +581,7 @@
   <div id="overMark" class="over-mark" aria-hidden="true"></div>
   <h2 id="overTitle"></h2>
   <p id="overReason"></p>
+  <p class="over-support" hidden>Enjoying 3D Chess? It's free; <a class="support-link">support it</a> to keep it that way.</p>
   <form method="dialog"><button value="" class="ghost">View board</button><button type="button" id="shareGame" class="ghost" hidden>Share</button><button id="again" value="again" class="primary"></button></form>
 </dialog>
 <div id="toasts" aria-live="polite"></div>
@@ -1552,6 +1554,10 @@ try { const n = sessionStorage.getItem('notice'); if (n) { sessionStorage.remove
 Promise.all([api('/api/config').catch(() => ({})), api('/api/me')]).then(([config, r]) => {
   googleOn = !!config.google;
   adsConfig = config.ads ?? null;
+  if (/^https:\/\//.test(config.support ?? '')) for (const a of document.querySelectorAll('.support-link')) {
+    Object.assign(a, { href: config.support, target: '_blank', rel: 'noopener', hidden: false, onclick: () => track('support_click') });
+    a.closest('.over-support')?.removeAttribute('hidden');
+  }
   if (r.status === 404) return enterSite(); // no game server (static hosting): no accounts, local play only
   me = r.user;
   if (me) enterSite();

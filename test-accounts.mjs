@@ -39,7 +39,7 @@ await new Promise(r => mock.listen(GPORT, r));
 const outbox = [];
 const srv = spawn(process.execPath, ['--no-warnings', 'server.js'], {
   cwd: import.meta.dirname, stdio: ['ignore', 'pipe', 'inherit'],
-  env: { ...process.env, PORT, DB_FILE, TRUST_PROXY: '1', APP_URL: BASE, PUZZLE_URL: '', SMTP_HOST: '', ADMIN_PASSWORD: 'test admin password',
+  env: { ...process.env, PORT, DB_FILE, TRUST_PROXY: '1', APP_URL: BASE, PUZZLE_URL: '', SMTP_HOST: '', ADMIN_PASSWORD: 'test admin password', SUPPORT_URL: 'https://example.com/support',
     GOOGLE_CLIENT_ID: 'test-client', GOOGLE_CLIENT_SECRET: 'test-secret',
     GOOGLE_AUTH_URL: `${GBASE}/auth`, GOOGLE_TOKEN_URL: `${GBASE}/token`, GOOGLE_USERINFO_URL: `${GBASE}/userinfo` },
 });
@@ -451,6 +451,11 @@ try {
     assert.equal((await guest('104.16.0.5', '203.0.113.8')).status, 201, 'another visitor behind the same Cloudflare server is not');
     for (let i = 0; i < 10; i++) await guest('198.51.100.1', `203.0.113.${100 + i}`); // not Cloudflare: the faked header is ignored
     assert.equal((await guest('198.51.100.1', '203.0.113.200')).status, 429);
+  });
+  await check('SUPPORT_URL adds a Support link to the pages and the game\'s config', async () => {
+    assert.equal((await (await get('/api/config')).json()).support, 'https://example.com/support');
+    const about = await (await get('/about')).text();
+    assert.ok(about.includes('<a href="https://example.com/support">Support 3D Chess</a>') && about.includes('support it here'));
   });
 } finally {
   srv.kill();

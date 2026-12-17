@@ -29,7 +29,8 @@ const fullMoves = pgn => (pgn.replace(/^\[.*\]$/gm, '').match(/\d+\.(?!\.)/g) ??
 const TC_NAME = tc => tc === 'none' ? 'No clock' : `${({ '1+0': 'Bullet', '3+2': 'Blitz', '5+3': 'Blitz', '10+0': 'Rapid', '15+10': 'Rapid' })[tc] ?? 'Game'} ${tc}`;
 const HOW = { checkmate: 'by checkmate', resignation: 'by resignation', timeout: 'on time' };
 
-export function sitePages(db, APP_URL, CONTACT_EMAIL, ADS) {
+export function sitePages(db, APP_URL, CONTACT_EMAIL, ADS, SUPPORT_URL) {
+  const foot = SUPPORT_URL ? [...FOOT, [SUPPORT_URL, 'Support 3D Chess']] : FOOT;
   // ads go where a page body says <!--ad-->: only on content pages (not legal or error pages), never in the game
   const AD = ADS?.page && `<aside class="ad" aria-label="Advertisement"><span>Advertisement</span>` +
     `<ins class="adsbygoogle" data-ad-client="${ADS.client}" data-ad-slot="${ADS.page}" data-ad-format="auto" data-full-width-responsive="true"></ins></aside>`;
@@ -72,7 +73,7 @@ ${withAds(body) ? `<script async src="https://pagead2.googlesyndication.com/page
 <main>
 ${body.replaceAll('<!--ad-->', AD || '')}
 </main>
-<footer><div>${FOOT.map(l => link(l, path)).join('')}<span>© ${new Date().getFullYear()} 3D Chess</span></div></footer>
+<footer><div>${foot.map(l => link(l, path)).join('')}<span>© ${new Date().getFullYear()} 3D Chess</span></div></footer>
 </body>
 </html>
 `;
@@ -247,7 +248,9 @@ ${body.replaceAll('<!--ad-->', AD || '')}
 </ul>
 <h2>Contact</h2>
 <p>Found a bug? Use <a href="/?report">Report a bug</a> (also in the game's menu and settings); it sends us what went wrong along with the game on screen. Questions or ideas? Please ${contact}.</p>
-<a class="cta" href="/">Play now</a>`,
+${SUPPORT_URL ? `<h2>Support 3D Chess</h2>
+<p>3D Chess is free, with no paywalls. If you enjoy it, you can <a href="${esc(SUPPORT_URL)}">support it here</a>: it pays for the server and new features.</p>
+` : ''}<a class="cta" href="/">Play now</a>`,
     },
     '/privacy': {
       title: 'Privacy Policy',
@@ -567,6 +570,7 @@ ${archive.length ? `<h2>Earlier puzzles</h2>
       ['Started the daily puzzle', e('puzzle_started'), `${pct(e('puzzle_solved'), e('puzzle_started'))} solved it`],
       ['Replayed a game', e('replay'), ''],
       ['Shared a game', e('share'), ''],
+      ['Clicked Support', e('support_click'), ''],
       ['Became a guest', e('guest_account'), ''],
       ['Signed up', e('signup'), ''],
     ];

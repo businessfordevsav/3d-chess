@@ -68,6 +68,7 @@ Ads are off until `ADSENSE_CLIENT` is set; until then the page loads no ad scrip
 | `ADSENSE_CLIENT` | Your publisher id, e.g. `ca-pub-1234567890123456` |
 | `ADSENSE_SLOT_MENU` | A display ad unit id for the Menu |
 | `ADSENSE_SLOT_PAGE` | A display ad unit id for the content pages |
+| `SUPPORT_URL` | Optional `https://` donation page (Ko-fi, Buy Me a Coffee, …): a Support link in the footer, About page and game-over dialog |
 
 Ads appear only where nobody is playing: in the Menu (the script loads the first time it opens) and on How to play, About, the leaderboard and profiles. There are none during a game, on the game-over screen, or on the privacy, terms and 404 pages. Each slot is labelled "Advertisement", has room reserved so the page doesn't jump, and is hidden when Google has no ad to show. With ads on, the server also serves `/ads.txt`, the security policy allows Google's ad hosts, and the privacy policy gains an Advertising section.
 
