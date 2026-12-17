@@ -136,7 +136,8 @@ try {
   await both();
   blackLive.send({ t: 'draw' });
   [x] = await both();
-  assert.deepEqual(x.result, { winner: null, reason: 'agreement' });
+  assert.deepEqual(x.result, { winner: null, reason: 'agreement', gameId: x.result.gameId });
+  assert.ok(x.result.gameId > 0, 'a finished game tells the players its /game/<id> page');
   assert.equal(x.clock.running, null);
 
   // moves after the game ends are refused
@@ -160,7 +161,7 @@ try {
   const newWhite = ra.you === 'w' ? a : b2;
   newWhite.send({ t: 'resign' });
   [x] = await both();
-  assert.deepEqual(x.result, { winner: 'b', reason: 'resignation' });
+  assert.deepEqual(x.result, { winner: 'b', reason: 'resignation' }); // no moves yet: nothing saved, so no game page
 
   // matchmaking: two seekers on the same time control get paired; the lobby lists live games
   const lob = client();
@@ -223,6 +224,15 @@ try {
   assert.equal(prof.games[0].reason, 'checkmate');
   const saved = await (await fetch(BASE + '/api/games/' + prof.games[0].id)).json();
   assert.match(saved.pgn, /Qh4#/);
+  // its public page: who played, the result, the moves; a 2-move game stays out of search
+  const page = await fetch(BASE + '/game/' + saved.id), html = await page.text();
+  assert.equal(page.status, 200);
+  assert.match(html, /<h1>alice vs bob<\/h1>|<h1>bob vs alice<\/h1>/);
+  assert.match(html, /Black won by checkmate in 2 moves/);
+  assert.match(html, /<span>Qh4#<\/span>/);
+  assert.match(html, /<meta name="robots" content="noindex">/);
+  assert.equal(final.result.gameId, saved.id);
+  assert.equal((await fetch(BASE + '/game/999999')).status, 404);
 
   // a signed-in player gets their seat back without the tab's token, e.g. after closing the tab
   ua.ws.close();

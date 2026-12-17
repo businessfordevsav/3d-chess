@@ -1,3 +1,4 @@
+import { Chess } from 'chess.js';
 import { ARTICLES } from './learn.js';
 
 // The pages beside the game: learn articles, how to play, about, privacy, terms, the leaderboard and public player profiles.
@@ -8,6 +9,21 @@ const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const day = ms => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const NAV = [['/learn', 'Learn'], ['/leaderboard', 'Leaderboard'], ['/how-to-play', 'How to play'], ['/about', 'About']];
 const FOOT = [...NAV, ['/privacy', 'Privacy'], ['/terms', 'Terms']];
+const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
+// a position as a plain SVG board (no scripts, so the strict CSP holds), White at the bottom unless flipped
+export function boardSvg(fen, { flip = false, label = 'Chess position' } = {}) {
+  const rows = new Chess(fen).board(), sq = [];
+  for (let r = 0; r < 8; r++) for (let f = 0; f < 8; f++) {
+    const x = (flip ? 7 - f : f) * 10, y = (flip ? 7 - r : r) * 10, p = rows[r][f];
+    sq.push(`<rect x="${x}" y="${y}" width="10" height="10" fill="${(r + f) % 2 ? '#a7835a' : '#ead9b8'}"/>`);
+    if (p) sq.push(`<text x="${x + 5}" y="${y + 8.4}" class="${p.color === 'w' ? 'pw' : 'pb'}">${GLYPH[p.type]}&#xFE0E;</text>`);
+  }
+  return `<svg class="board" viewBox="0 0 80 80" role="img" aria-label="${esc(label)}">${sq.join('')}</svg>`;
+}
+// full moves in a PGN, counted from its move numbers (cheap enough for the sitemap)
+const fullMoves = pgn => (pgn.replace(/^\[.*\]$/gm, '').match(/\d+\.(?!\.)/g) ?? []).length;
+const TC_NAME = tc => tc === 'none' ? 'No clock' : `${({ '1+0': 'Bullet', '3+2': 'Blitz', '5+3': 'Blitz', '10+0': 'Rapid', '15+10': 'Rapid' })[tc] ?? 'Game'} ${tc}`;
+const HOW = { checkmate: 'by checkmate', resignation: 'by resignation', timeout: 'on time' };
 
 export function sitePages(db, APP_URL, CONTACT_EMAIL, ADS) {
   // ads go where a page body says <!--ad-->: only on content pages (not legal or error pages), never in the game
@@ -288,7 +304,7 @@ ${a.body}
   const record = db.prepare(`SELECT COUNT(*) AS played,
       SUM((white = :id AND winner = 'w') OR (black = :id AND winner = 'b')) AS won,
       SUM(winner IS NULL) AS drawn FROM games WHERE rated = 1 AND (white = :id OR black = :id)`);
-  const recent = db.prepare(`SELECT g.tc, g.winner, g.reason, g.rated, g.ended, g.white_change, g.black_change,
+  const recent = db.prepare(`SELECT g.id, g.tc, g.winner, g.reason, g.rated, g.ended, g.white_change, g.black_change,
       wu.name AS white, bu.name AS black FROM games g LEFT JOIN users wu ON wu.id = g.white LEFT JOIN users bu ON bu.id = g.black
     WHERE g.white = ? OR g.black = ? ORDER BY g.ended DESC LIMIT 30`);
   const profiled = db.prepare(`SELECT u.name, MAX(g.ended) AS last FROM users u JOIN games g ON g.rated = 1 AND (g.white = u.id OR g.black = u.id)
@@ -336,13 +352,45 @@ ${games.length ? `<div class="scroll"><table class="table">
 ${games.map(g => {
     const mine = g.white === u.name ? 'w' : 'b', outcome = !g.winner ? 'draw' : g.winner === mine ? 'win' : 'loss';
     const change = g[mine === 'w' ? 'white_change' : 'black_change'];
-    return `<tr><td class="${outcome}">${outcome[0].toUpperCase() + outcome.slice(1)}</td><td>${playerLink(mine === 'w' ? g.black : g.white)}</td>` +
+    return `<tr><td class="${outcome}"><a href="/game/${g.id}">${outcome[0].toUpperCase() + outcome.slice(1)}</a></td><td>${playerLink(mine === 'w' ? g.black : g.white)}</td>` +
       `<td class="hide-sm muted">${g.tc === 'none' ? 'No clock' : esc(g.tc)} · ${esc(g.reason)}</td>` +
       `<td class="num">${g.rated ? (change >= 0 ? '+' : '') + change : '<span class="muted">unrated</span>'}</td><td class="num hide-sm muted">${day(g.ended)}</td></tr>`;
   }).join('\n')}
 </tbody></table></div>` : '<div class="card"><p>No finished games yet.</p></div>'}
 <!--ad-->
 <a class="cta" href="/">Play now</a>`,
+    };
+  }
+
+  // --- /game/<id>: a finished game, to share and replay. Indexed when it's a real contest: rated and 10+ moves.
+  const gameRow = db.prepare(`SELECT g.*, wu.name AS wname, wu.guest AS wguest, bu.name AS bname, bu.guest AS bguest
+    FROM games g LEFT JOIN users wu ON wu.id = g.white LEFT JOIN users bu ON bu.id = g.black WHERE g.id = ?`);
+  const sharedGames = db.prepare('SELECT id, ended, pgn FROM games WHERE rated = 1 ORDER BY ended DESC LIMIT 5000');
+  function gamePage(g) {
+    const chess = new Chess();
+    chess.loadPgn(g.pgn);
+    const moves = chess.history(), n = Math.ceil(moves.length / 2);
+    const name = c => (c === 'w' ? g.wname : g.bname) ?? 'Anonymous';
+    const who = c => (c === 'w' ? g.wname : g.bname) && !(c === 'w' ? g.wguest : g.bguest) ? playerLink(name(c)) : esc(name(c));
+    const outcome = g.winner ? `${g.winner === 'w' ? 'White' : 'Black'} won ${HOW[g.reason] ?? `by ${g.reason}`}` : `Draw by ${g.reason}`;
+    const summary = `${outcome} in ${n} move${n === 1 ? '' : 's'}`;
+    const change = c => g[c === 'w' ? 'white_change' : 'black_change'];
+    const side = c => `<div class="stat"><b>${who(c)}</b><span>${c === 'w' ? 'White' : 'Black'}${g.rated ? ` · rating ${change(c) >= 0 ? '+' : ''}${change(c)}` : ''}</span></div>`;
+    return {
+      title: `${name('w')} vs ${name('b')}: ${summary}`,
+      description: `${name('w')} (White) vs ${name('b')} (Black), ${TC_NAME(g.tc).toLowerCase()} on 3D Chess, ${day(g.ended)}. ${summary}. Replay every move in 3D.`,
+      noindex: !(g.rated && n >= 10),
+      body: `<p class="eyebrow">${g.rated ? 'Rated' : 'Casual'} game · ${esc(TC_NAME(g.tc))} · ${day(g.ended)}</p>
+<h1>${esc(name('w'))} vs ${esc(name('b'))}</h1>
+<p class="lede">${esc(summary)}.</p>
+<div class="stats">${side('w')}${side('b')}</div>
+<div class="game">
+${boardSvg(chess.fen(), { label: `Final position: ${summary}` })}
+<ol class="moves">${Array.from({ length: n }, (_, i) => `<li><span>${esc(moves[2 * i])}</span><span>${esc(moves[2 * i + 1] ?? '')}</span></li>`).join('')}</ol>
+</div>
+<p><a class="cta" href="/?game=${g.id}">Replay in 3D</a> <a class="cta ghost" href="/">Play a game</a></p>
+<details class="card"><summary>PGN</summary><pre>${esc(g.pgn)}</pre></details>
+<!--ad-->`,
     };
   }
 
@@ -422,6 +470,13 @@ ${error ? `<p class="form-error" role="alert">${esc(error)}</p>\n` : ''}<form me
     render(path) {
       if (STATIC[path]) return { status: 200, html: layout({ path, ...STATIC[path] }) };
       if (path === '/leaderboard') return { status: 200, html: layout({ path, ...leaderboard() }) };
+      const gm = path.match(/^\/game\/(\d{1,12})$/);
+      if (gm) {
+        const g = gameRow.get(Number(gm[1]));
+        if (!g) return { status: 404, html: layout({ path, ...notFound }) };
+        const pg = gamePage(g);
+        return { status: 200, noindex: pg.noindex, html: layout({ path, ...pg }) };
+      }
       const m = path.match(/^\/u\/([A-Za-z0-9_]{1,40})$/);
       if (!m) return null;
       const u = player.get(m[1]);
@@ -435,6 +490,7 @@ ${error ? `<p class="form-error" role="alert">${esc(error)}</p>\n` : ''}<form me
     adminLogin: error => layout({ path: '/admin', ...adminLogin(error) }),
     // for sitemap.xml: the pages and every registered player with a rated game, as [path, lastmod ms or null]
     sitemap: () => [['/', null], ['/leaderboard', null], ...Object.keys(STATIC).map(p => [p, null]),
-      ...profiled.all().map(r => [`/u/${r.name}`, r.last])],
+      ...profiled.all().map(r => [`/u/${r.name}`, r.last]),
+      ...sharedGames.all().filter(g => fullMoves(g.pgn) >= 10).map(g => [`/game/${g.id}`, g.ended])],
   };
 }

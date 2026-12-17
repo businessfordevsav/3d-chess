@@ -746,9 +746,9 @@ function saveGame(room) {
     White: w?.name ?? 'Guest', Black: b?.name ?? 'Guest', Result: r.winner === 'w' ? '1-0' : r.winner === 'b' ? '0-1' : '1/2-1/2',
     TimeControl: room.tc, Termination: r.reason };
   for (const [k, v] of Object.entries(headers)) g.setHeader(k, v);
-  db.prepare(`INSERT INTO games (white, black, tc, pgn, winner, reason, rated, white_change, black_change, ended)
+  r.gameId = Number(db.prepare(`INSERT INTO games (white, black, tc, pgn, winner, reason, rated, white_change, black_change, ended)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(w?.id ?? null, b?.id ?? null, room.tc, g.pgn(), r.winner, r.reason,
-    rated ? 1 : 0, r.changes?.w ?? null, r.changes?.b ?? null, Date.now());
+    rated ? 1 : 0, r.changes?.w ?? null, r.changes?.b ?? null, Date.now()).lastInsertRowid); // players get its /game/<id> page to share
 }
 
 // Losing on time is a draw when the opponent could never checkmate (FIDE 6.9). We use the common
