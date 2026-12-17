@@ -150,7 +150,14 @@ const LIMITERS = [signupLimit, loginLimit, mailIpLimit, mailUserLimit, guestLimi
 // stored, so nobody can be followed from one day to the next (as Plausible does it).
 db.exec('CREATE TABLE IF NOT EXISTS stats (day TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, kind, key))');
 const bumpStat = db.prepare('INSERT INTO stats VALUES (?, ?, ?, 1) ON CONFLICT DO UPDATE SET n = n + 1');
-const count = (kind, key) => bumpStat.run(new Date().toISOString().slice(0, 10), kind, String(key).slice(0, 80));
+const statKeys = db.prepare('SELECT COUNT(*) AS n, MAX(key = ?) AS has FROM stats WHERE day = ? AND kind = ?');
+function count(kind, key) {
+  const day = new Date().toISOString().slice(0, 10);
+  key = String(key).slice(0, 80);
+  // sources come from the visitor (?ref=, Referer): past 100 a day, new ones are lumped together so a bot can't fill the disk
+  if (kind === 'source') { const k = statKeys.get(key, day, kind); if (!k.has && k.n >= 100) key = '(other)'; }
+  bumpStat.run(day, kind, key);
+}
 const BOT = /bot|crawl|spider|slurp|preview|lighthouse|headless|monitor|curl|wget|python|java\/|go-http|node|axios|facebookexternalhit|embedly|whatsapp/i;
 const isBot = req => { const ua = req.headers['user-agent']; return !ua || BOT.test(ua); };
 // the client's own actions, from /api/event; anything else is ignored
@@ -161,7 +168,7 @@ function countView(req, path, url) {
   const day = new Date().toISOString().slice(0, 10), ua = req.headers['user-agent'];
   if (visitorDay.day !== day) visitorDay = { day, salt: randomBytes(16).toString('hex'), seen: new Set() };
   const id = createHash('sha256').update(visitorDay.salt + clientIp(req) + ua).digest('base64url').slice(0, 16);
-  if (!visitorDay.seen.has(id)) {
+  if (!visitorDay.seen.has(id) && visitorDay.seen.size < 200000) { // ponytail: past 200k a day (a flood of fake browsers) new visitors stop counting; ~10 MB
     visitorDay.seen.add(id);
     count('visitors', 'all');
     count('device', /iPad|Tablet/i.test(ua) ? 'tablet' : /Mobi|Android|iPhone/i.test(ua) ? 'mobile' : 'desktop');
@@ -172,7 +179,7 @@ function countView(req, path, url) {
   // where visitors come from: ?ref= / ?utm_source= on links we place (listings, posts), else the referring site
   let from = url.searchParams.get('ref') ?? url.searchParams.get('utm_source');
   if (!from) try { from = new URL(req.headers.referer).hostname.replace(/^www\./, ''); } catch {}
-  if (from && from !== new URL(APP_URL).hostname && from !== req.headers.host?.split(':')[0]) count('source', from.toLowerCase());
+  if (from && /^[\w.-]{1,60}$/.test(from) && from !== new URL(APP_URL).hostname && from !== req.headers.host?.split(':')[0]) count('source', from.toLowerCase());
 }
 const RESERVED = /^(guest|white|black|stockfish|admin|administrator|moderator|system|server|3dchess)$/i; // names that read like system labels
 const NAME = /^[A-Za-z0-9_]{3,20}$/;

@@ -372,6 +372,10 @@ try {
   assert.deepEqual([stat('visitors', 'all'), stat('views', '/'), stat('views', '/learn'), stat('views', '/game/:id'), stat('views', '/nope')], [2, 3, 1, 1, null]);
   assert.deepEqual([stat('source', 'google.com'), stat('source', 'itch'), stat('device', 'desktop'), stat('device', 'mobile'), stat('country', 'IN')], [1, 1, 1, 1, 1]);
   assert.deepEqual([stat('event', 'puzzle_solved'), stat('event', 'drop table'), stat('event', 'friend_game_created') > 0], [2, null, true]);
+  for (let i = 0; i < 120; i++) await visit(`/?ref=spam${i}`); // a bot inventing sources: at most 100 a day get their own row
+  await visit('/?ref=' + 'x'.repeat(200)); // not a name: not counted
+  assert.equal(sdb.prepare("SELECT COUNT(*) AS n FROM stats WHERE kind = 'source' AND key != '(other)'").get().n, 100);
+  assert.equal(stat('source', '(other)'), 22); // google.com and itch came first, so spam98..spam119 share one row
   sdb.close();
 
   console.log('rooms: all checks passed');
