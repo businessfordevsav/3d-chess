@@ -635,10 +635,20 @@ let viewOnly = false; // a replayed game or a puzzle: never autosaved over your 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 100);
 camera.position.set(0, 10, 10);
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }); // transparent: the page's gradient shows behind the board
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); // 3x phones cost 2.25x the pixels for no visible gain
+// No GPU (WebGL drawn on the CPU: SwiftShader, llvmpipe, Microsoft Basic Render; a blocklisted graphics driver,
+// or PageSpeed's test phone): the same board without shadows, antialiasing or extra pixels, or every frame takes seconds
+const softwareGL = (() => {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl'), d = gl?.getExtension('WEBGL_debug_renderer_info');
+    const name = d ? gl.getParameter(d.UNMASKED_RENDERER_WEBGL) : '';
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    return /swiftshader|llvmpipe|softpipe|software|basic render/i.test(name);
+  } catch { return false; }
+})();
+const renderer = new THREE.WebGLRenderer({ antialias: !softwareGL, alpha: true }); // transparent: the page's gradient shows behind the board
+renderer.setPixelRatio(softwareGL ? 1 : Math.min(devicePixelRatio, 2)); // 3x phones cost 2.25x the pixels for no visible gain
 renderer.setSize(innerWidth, innerHeight);
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = !softwareGL;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.85;
@@ -651,8 +661,8 @@ let dirty = true;
 const redraw = () => { dirty = true; };
 controls.addEventListener('change', redraw);
 
-scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture; // soft reflections on the lacquer
-scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 0.4));
+if (!softwareGL) scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture; // soft reflections on the lacquer
+scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, softwareGL ? 0.8 : 0.4)); // brighter without the reflections
 const sun = new THREE.DirectionalLight(0xffffff, 2);
 sun.position.set(5, 12, 6);
 sun.castShadow = true;
@@ -741,7 +751,7 @@ let realSet = null; // one template per piece, set once the model loads
 const makePiece = (type, color) => realSet[type + color].clone(); // clones share geometry
 
 // "Chess Set" by Riley Queen, Poly Haven, CC0. Model units are metres; one square is 0.057888 m.
-new GLTFLoader().load('/models/chess_set/chess_set_1k.gltf', gltf => {
+new GLTFLoader().load('/models/chess_set/chess_set_1k.gltf?v=2', gltf => { // ?v=: a new URL when the textures change (cached for a day)
   const loading = document.getElementById('loading');
   loading.classList.add('done');
   setTimeout(() => loading.remove(), 600); // after the fade
@@ -834,13 +844,18 @@ function faceSideToMove() {
 }
 
 // --- computer opponent (Stockfish 10, runs in a Web Worker) ---
-const engine = new Worker('/vendor/stockfish.js'); // Stockfish 10 (GPL-3.0), served by this site: see vendor/
-engine.postMessage('uci');
+// started when first needed: most visits never play the computer, and it's a 1 MB script to fetch and compile
+let engine = null;
+const startEngine = () => {
+  if (!engine) { engine = new Worker('/vendor/stockfish.js'); engine.postMessage('uci'); } // Stockfish 10 (GPL-3.0), served by this site: see vendor/
+  return engine;
+};
 const LEVELS = { easy: [0, 100], medium: [8, 300], hard: [15, 800], max: [20, 2000] }; // [Skill Level 0-20, think time ms]
 const modeEl = document.getElementById('mode'), sideEl = document.getElementById('side');
 const cpuColor = () => online || modeEl.value === '2p' ? null : sideEl.value === 'w' ? 'b' : 'w';
 
 function bestMove(fen, skill, ms) {
+  const engine = startEngine();
   return new Promise(res => {
     engine.onmessage = e => {
       const m = /^bestmove (\S+)/.exec(e.data);
@@ -1287,7 +1302,8 @@ btn('friendBtn').onclick = async () => {
   if (tc && await ensurePlayer()) toServer({ t: 'create', tc });
 };
 // from a replay or a puzzle, playing goes back to your own saved game
-const playLocal = mode => { track(mode === '2p' ? 'pass_and_play' : 'play_computer'); send({ t: 'cancelSeek' }); btn('lobby').hidden = true; modeEl.value = mode; restart(() => { if (viewOnly) resumeSaved(); }); };
+// the engine starts warming up as soon as they choose the computer
+const playLocal = mode => { track(mode === '2p' ? 'pass_and_play' : 'play_computer'); if (mode !== '2p') startEngine(); send({ t: 'cancelSeek' }); btn('lobby').hidden = true; modeEl.value = mode; restart(() => { if (viewOnly) resumeSaved(); }); };
 btn('vsCpu').onclick = () => playLocal(modeEl.value === '2p' ? 'medium' : modeEl.value);
 btn('local2p').onclick = () => playLocal('2p');
 btn('puzzleBtn').onclick = () => { send({ t: 'cancelSeek' }); startPuzzle('latest'); };
