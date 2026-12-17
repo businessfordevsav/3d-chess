@@ -51,7 +51,31 @@ addColumn('users', 'guest', 'INTEGER NOT NULL DEFAULT 0'); // a temporary guest 
 addColumn('sessions', 'ua', 'TEXT');
 addColumn('sessions', 'last_seen', 'INTEGER');
 db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email COLLATE NOCASE);
-  CREATE UNIQUE INDEX IF NOT EXISTS users_google ON users(google_sub);`);
+  CREATE UNIQUE INDEX IF NOT EXISTS users_google ON users(google_sub);
+  CREATE TABLE IF NOT EXISTS puzzles (day TEXT PRIMARY KEY, id TEXT NOT NULL, fen TEXT NOT NULL, solution TEXT NOT NULL, rating INTEGER, themes TEXT);`);
+
+// --- the daily puzzle: Lichess's puzzle of the day (CC0), fetched once a day and kept, so /puzzle/<day> grows an archive ---
+const PUZZLE_URL = process.env.PUZZLE_URL ?? 'https://lichess.org/api/puzzle/daily'; // empty: no fetching (tests, offline)
+const UCI = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
+// outside data: kept only if every solution move is legal from its position
+function validPuzzle(p) {
+  try {
+    const g = new Chess(p.fen);
+    return Array.isArray(p.solution) && p.solution.length > 0 && p.solution.length <= 30 && p.solution.every(m => UCI.test(m) && g.move({ from: m.slice(0, 2), to: m.slice(2, 4), promotion: m[4] }));
+  } catch { return false; }
+}
+async function fetchPuzzle() {
+  const day = new Date().toISOString().slice(0, 10);
+  if (!PUZZLE_URL || db.prepare('SELECT 1 FROM puzzles WHERE day = ?').get(day)) return;
+  const r = await fetch(PUZZLE_URL, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(10000) });
+  const p = r.ok && (await r.json()).puzzle;
+  if (!p || !validPuzzle(p)) throw new Error('daily puzzle: unexpected answer');
+  db.prepare('INSERT OR IGNORE INTO puzzles VALUES (?, ?, ?, ?, ?, ?)').run(day, String(p.id).slice(0, 20), p.fen, JSON.stringify(p.solution),
+    Number.isInteger(p.rating) ? p.rating : null, (Array.isArray(p.themes) ? p.themes : []).filter(t => /^[A-Za-z0-9]{1,30}$/.test(t)).join(' '));
+}
+const getPuzzle = () => fetchPuzzle().catch(e => console.warn(String(e.message ?? e)));
+getPuzzle();
+setInterval(getPuzzle, 36e5).unref(); // hourly: a new day's puzzle soon after midnight UTC, and a retry if Lichess was down
 
 // what other players and the page see: a rounded rating, flagged "?" while it is still uncertain (never the email)
 const publicUser = u => u && { id: u.id, name: u.name, rating: Math.round(u.rating), provisional: u.rd > 110, guest: !!u.guest };
@@ -416,6 +440,11 @@ async function api(req, res, path) {
           wu.name AS white, bu.name AS black FROM games g LEFT JOIN users wu ON wu.id = g.white LEFT JOIN users bu ON bu.id = g.black
         WHERE g.white = ? OR g.black = ? ORDER BY g.ended DESC LIMIT 30`).all(u.id, u.id);
       return json(res, 200, { ...publicUser(u), created: u.created, games });
+    }
+    const puzzle = path.match(/^\/api\/puzzles\/(\d{4}-\d{2}-\d{2})$/);
+    if (puzzle) {
+      const p = db.prepare('SELECT day, fen, solution, rating, themes FROM puzzles WHERE day = ?').get(puzzle[1]);
+      return p ? json(res, 200, { ...p, solution: JSON.parse(p.solution) }) : json(res, 404, { error: 'No puzzle for that day.' });
     }
     const game = path.match(/^\/api\/games\/(\d+)$/);
     if (game) {

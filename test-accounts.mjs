@@ -39,7 +39,7 @@ await new Promise(r => mock.listen(GPORT, r));
 const outbox = [];
 const srv = spawn(process.execPath, ['--no-warnings', 'server.js'], {
   cwd: import.meta.dirname, stdio: ['ignore', 'pipe', 'inherit'],
-  env: { ...process.env, PORT, DB_FILE, TRUST_PROXY: '1', APP_URL: BASE, SMTP_HOST: '', ADMIN_PASSWORD: 'test admin password',
+  env: { ...process.env, PORT, DB_FILE, TRUST_PROXY: '1', APP_URL: BASE, PUZZLE_URL: '', SMTP_HOST: '', ADMIN_PASSWORD: 'test admin password',
     GOOGLE_CLIENT_ID: 'test-client', GOOGLE_CLIENT_SECRET: 'test-secret',
     GOOGLE_AUTH_URL: `${GBASE}/auth`, GOOGLE_TOKEN_URL: `${GBASE}/token`, GOOGLE_USERINFO_URL: `${GBASE}/userinfo` },
 });

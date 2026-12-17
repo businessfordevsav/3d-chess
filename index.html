@@ -1019,12 +1019,48 @@ async function playMove(mv) {
   syncPieces();
   await faceSideToMove();
   busy = false;
+  if (puzzle) return puzzleStep(m);
   maybeCpu();
+}
+
+// --- the daily puzzle (/?puzzle=<day>): you play the side to move; a wrong move is taken back, a right one gets the reply
+let puzzle = null; // { day, solution (UCI moves), i (next one), color (yours) }
+const pause = ms => new Promise(r => setTimeout(r, ms));
+async function startPuzzle(day) {
+  const r = await api('/api/puzzles/' + day);
+  if (!r.ok) { toast(r.error, 'error'); return showLobby(); }
+  await idle();
+  btn('lobby').hidden = true;
+  modeEl.value = '2p';
+  shownOver = null;
+  await restart(() => game.load(r.fen));
+  puzzle = { day, solution: r.solution, i: 0, color: game.turn() };
+  toast(`Puzzle: ${puzzle.color === 'w' ? 'White' : 'Black'} to move. Find the best move.`, 'info', 6000);
+}
+async function puzzleStep(m) {
+  if (m.color !== puzzle.color) return;
+  if (m.from + m.to + (m.promotion ?? '') !== puzzle.solution[puzzle.i] && !game.isCheckmate()) { // any mate counts, as on Lichess
+    toast('Not quite. Try again.', 'error', 2500);
+    await pause(500);
+    const p = puzzle;
+    await restart(() => game.undo());
+    puzzle = p;
+    return;
+  }
+  puzzle.i++;
+  if (puzzle.i >= puzzle.solution.length || game.isCheckmate()) {
+    puzzle = null;
+    return toast('Puzzle solved! A new one arrives every day.', 'info', 7000);
+  }
+  const reply = puzzle.solution[puzzle.i++];
+  await pause(400);
+  await playMove({ from: reply.slice(0, 2), to: reply.slice(2, 4), promotion: reply[4] });
 }
 
 async function onSquare(sq) {
   if (!realSet || busy || currentResult() || game.turn() === cpuColor()) return;
   if (online && (game.turn() !== online.color || !online.seats.w || !online.seats.b)) return;
+  if (puzzle && game.turn() !== puzzle.color) return;
   const move = targets.find(m => m.to === sq), prev = selected;
   selected = null; targets = [];
   if (move) {
@@ -1060,6 +1096,7 @@ renderer.domElement.addEventListener('pointerup', e => {
 async function restart(fn) {
   if (busy) return;
   busy = true;
+  puzzle = null; // any new game or position ends a puzzle (a wrong guess puts it back, see puzzleStep)
   localClaim = null; // a claim belongs to the game it was made in, not to a new game with the same moves
   await fn(); selected = null; targets = []; syncPieces(); update();
   sideEl.disabled = !cpuColor();
@@ -1277,6 +1314,9 @@ async function enterSite() {
   if (entered) return;
   entered = true;
   if (/^\d+$/.test(params.get('game') ?? '')) return replayGame(params.get('game'));
+  if (/^\d{4}-\d{2}-\d{2}$/.test(params.get('puzzle') ?? '')) return startPuzzle(params.get('puzzle'));
+  if (params.get('play') === 'computer') return idle().then(() => playLocal(modeEl.value === '2p' ? 'medium' : modeEl.value)); // from the landing pages
+  if (params.get('play') === 'friend') { showLobby(); return btn('friendBtn').click(); }
   if (!linkRoom) return showLobby();
   if (!seatStore.get('seat:' + linkRoom)) await ensurePlayer(); // to take the free seat; without an account the link still lets you watch
   connect(() => ({ t: 'join', room: linkRoom, token: seatStore.get('seat:' + linkRoom) }));
@@ -1541,6 +1581,7 @@ btn('deleteForm').onsubmit = e => { e.preventDefault(); const f = e.target; busy
 async function replayGame(id) {
   const r = await api('/api/games/' + id);
   if (!r.ok) return toast(r.error, 'error');
+  await idle();
   btn('lobby').hidden = true;
   modeEl.value = '2p';
   shownOver = null;

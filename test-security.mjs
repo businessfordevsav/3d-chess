@@ -13,7 +13,7 @@ const PORT = 3998, BASE = `http://localhost:${PORT}`, DB_FILE = join(tmpdir(), `
 let srv;
 async function startServer(env = {}) {
   srv = spawn(process.execPath, ['--no-warnings', 'server.js'], {
-    cwd: import.meta.dirname, env: { ...process.env, PORT, DB_FILE, TRUST_PROXY: '1', ...env }, stdio: ['ignore', 'pipe', 'inherit'],
+    cwd: import.meta.dirname, env: { ...process.env, PORT, DB_FILE, TRUST_PROXY: '1', PUZZLE_URL: '', ...env }, stdio: ['ignore', 'pipe', 'inherit'],
   });
   srv.exited = new Promise(r => srv.once('exit', r));
   await new Promise(r => srv.stdout.once('data', r));
