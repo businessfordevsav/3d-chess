@@ -441,9 +441,10 @@ async function api(req, res, path) {
         WHERE g.white = ? OR g.black = ? ORDER BY g.ended DESC LIMIT 30`).all(u.id, u.id);
       return json(res, 200, { ...publicUser(u), created: u.created, games });
     }
-    const puzzle = path.match(/^\/api\/puzzles\/(\d{4}-\d{2}-\d{2})$/);
+    const puzzle = path.match(/^\/api\/puzzles\/(\d{4}-\d{2}-\d{2}|latest)$/);
     if (puzzle) {
-      const p = db.prepare('SELECT day, fen, solution, rating, themes FROM puzzles WHERE day = ?').get(puzzle[1]);
+      const p = db.prepare(`SELECT day, fen, solution, rating, themes FROM puzzles ${puzzle[1] === 'latest' ? 'ORDER BY day DESC LIMIT 1' : 'WHERE day = ?'}`)
+        .get(...(puzzle[1] === 'latest' ? [] : [puzzle[1]]));
       return p ? json(res, 200, { ...p, solution: JSON.parse(p.solution) }) : json(res, 404, { error: 'No puzzle for that day.' });
     }
     const game = path.match(/^\/api\/games\/(\d+)$/);

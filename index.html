@@ -429,6 +429,7 @@
       <button id="vsCpu" class="choice"><b>Play the computer</b><small>Stockfish, four levels</small></button>
       <button id="local2p" class="choice"><b>Pass and play</b><small>Two players, one screen</small></button>
     </div>
+    <button id="puzzleBtn" class="choice wide"><b>Daily puzzle</b><small>A new one every day</small></button>
     <div id="liveSection" hidden>
       <h2>Live now</h2>
       <ul id="liveList"></ul>
@@ -1242,6 +1243,7 @@ btn('friendBtn').onclick = async () => {
 const playLocal = mode => { send({ t: 'cancelSeek' }); btn('lobby').hidden = true; modeEl.value = mode; restart(() => {}); };
 btn('vsCpu').onclick = () => playLocal(modeEl.value === '2p' ? 'medium' : modeEl.value);
 btn('local2p').onclick = () => playLocal('2p');
+btn('puzzleBtn').onclick = () => { send({ t: 'cancelSeek' }); startPuzzle('latest'); };
 btn('closeLobby').onclick = () => { send({ t: 'cancelSeek' }); btn('lobby').hidden = true; update(); };
 document.getElementById('online').onclick = async () => {
   if (!online) return showLobby();

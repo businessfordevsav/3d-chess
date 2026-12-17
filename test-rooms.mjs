@@ -319,6 +319,7 @@ try {
   assert.equal(puzzleCalls, 2, 'one fetch per start while the day has no puzzle');
   const puz = await (await fetch(BASE + '/api/puzzles/' + today)).json();
   assert.deepEqual([puz.fen, puz.solution.length], [GOOD.puzzle.fen, 5]);
+  assert.equal((await (await fetch(BASE + '/api/puzzles/latest')).json()).day, today, 'the menu\'s Daily puzzle button');
   const puzPage = await (await fetch(BASE + '/puzzle')).text();
   assert.match(puzPage, /<h1>White to move and mate in 3<\/h1>/);
   assert.match(puzPage, /<b>Rh4\+<\/b> <span class="muted">Rh5<\/span>/);
