@@ -423,7 +423,7 @@
       <p id="seekStatus" hidden><span class="spinner" aria-hidden="true"></span>Looking for an opponent… <button id="cancelSeek" class="link">Cancel</button></p>
       <button id="friendBtn" class="choice wide"><b>Play a friend</b><small>Make a private link and send it to them</small></button>
     </div>
-    <p id="lobbyOffline" hidden>Online play needs the game server. Run <code>npm start</code> and open http://localhost:3000.</p>
+    <p id="lobbyOffline" hidden>Play friends and rated games online at <a href="https://tridimensionalchess.io" target="_blank" rel="noopener">tridimensionalchess.io</a>. (Developing locally? Run <code>npm start</code>.)</p>
     <h2>On this device</h2>
     <div class="choice-row">
       <button id="vsCpu" class="choice"><b>Play the computer</b><small>Stockfish, four levels</small></button>
@@ -1155,7 +1155,7 @@ function connect(hello) {
   const ws = net = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
   ws.onopen = () => send(hello());
   ws.onmessage = e => onServer(JSON.parse(e.data));
-  ws.onerror = () => { if (!online) { btn('lobbyOnline').hidden = true; btn('lobbyOffline').hidden = false; } };
+  ws.onerror = () => { if (!online) { btn('lobbyOnline').hidden = btn('puzzleBtn').hidden = true; btn('lobbyOffline').hidden = false; } }; // no server: local play only
   ws.onclose = () => { if (online && net === ws) setTimeout(() => connect(rejoin), 1000); }; // keep trying to get back in
 }
 const rejoin = () => ({ t: 'join', room: online.room, token: seatStore.get('seat:' + online.room) });
