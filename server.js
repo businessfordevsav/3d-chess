@@ -52,7 +52,9 @@ addColumn('sessions', 'ua', 'TEXT');
 addColumn('sessions', 'last_seen', 'INTEGER');
 db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email COLLATE NOCASE);
   CREATE UNIQUE INDEX IF NOT EXISTS users_google ON users(google_sub);
-  CREATE TABLE IF NOT EXISTS puzzles (day TEXT PRIMARY KEY, id TEXT NOT NULL, fen TEXT NOT NULL, solution TEXT NOT NULL, rating INTEGER, themes TEXT);`);
+  CREATE TABLE IF NOT EXISTS puzzles (day TEXT PRIMARY KEY, id TEXT NOT NULL, fen TEXT NOT NULL, solution TEXT NOT NULL, rating INTEGER, themes TEXT);
+  CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY, created INTEGER NOT NULL, user_id INTEGER REFERENCES users(id),
+    message TEXT NOT NULL, page TEXT, game TEXT, errors TEXT, ua TEXT);`);
 
 // --- the daily puzzle: Lichess's puzzle of the day (CC0), fetched once a day and kept, so /puzzle/<day> grows an archive ---
 const PUZZLE_URL = process.env.PUZZLE_URL ?? 'https://lichess.org/api/puzzle/daily'; // empty: no fetching (tests, offline)
@@ -139,7 +141,8 @@ function limiter(max, ms) {
 const signupLimit = limiter(5, 60 * 6e4), loginLimit = limiter(20, 15 * 6e4);
 const mailIpLimit = limiter(5, 60 * 6e4), mailUserLimit = limiter(3, 60 * 6e4); // reset/verification emails
 const guestLimit = limiter(10, 60 * 6e4), usernameLimit = limiter(120, 6e4); // new guest accounts; username checks/suggestions
-const LIMITERS = [signupLimit, loginLimit, mailIpLimit, mailUserLimit, guestLimit, usernameLimit];
+const reportLimit = limiter(5, 60 * 6e4); // bug reports per network
+const LIMITERS = [signupLimit, loginLimit, mailIpLimit, mailUserLimit, guestLimit, usernameLimit, reportLimit];
 const RESERVED = /^(guest|white|black|stockfish|admin|administrator|moderator|system|server|3dchess)$/i; // names that read like system labels
 const NAME = /^[A-Za-z0-9_]{3,20}$/;
 const GUEST_PREFIX = /^guest_/i; // guest accounts are called Guest_…; nobody else may take a name like that
@@ -169,6 +172,7 @@ function deleteAccount(userId) {
     db.prepare('UPDATE games SET white = NULL WHERE white = ?').run(userId);
     db.prepare('UPDATE games SET black = NULL WHERE black = ?').run(userId);
     db.prepare('DELETE FROM tokens WHERE user_id = ?').run(userId);
+    db.prepare('UPDATE reports SET user_id = NULL WHERE user_id = ?').run(userId);
     endSessions(userId);
     db.prepare('DELETE FROM users WHERE id = ?').run(userId);
     db.exec('COMMIT');
@@ -306,6 +310,16 @@ async function api(req, res, path) {
       if (!row || !ok) return json(res, 401, { error: 'Wrong username, email or password. Signed up with Google? Use Continue with Google.' });
       startSession(req, res, row);
       return json(res, 200, { user: selfUser(row) });
+    }
+    // "Report a bug": kept for the admin page, deleted after 90 days
+    if (path === '/api/report') {
+      const message = str(body.message).trim();
+      if (message.length < 5 || message.length > 2000) return json(res, 400, { error: 'Describe the problem in 5 to 2,000 characters.' });
+      if (!reportLimit(ip)) return json(res, 429, { error: 'Thanks, we have your reports. Try again in an hour.' });
+      db.prepare('INSERT INTO reports (created, user_id, message, page, game, errors, ua) VALUES (?, ?, ?, ?, ?, ?, ?)').run(Date.now(),
+        userFromReq(req)?.id ?? null, message, str(body.page).slice(0, 300), str(body.game).slice(0, 4000), str(body.errors).slice(0, 2000),
+        String(req.headers['user-agent'] ?? '').slice(0, 300));
+      return json(res, 201, { ok: true });
     }
     if (path === '/api/guest') {
       if (userFromReq(req)) return json(res, 400, { error: 'You are already signed in.' });
@@ -1104,6 +1118,7 @@ function sweep() {
       AND NOT EXISTS (SELECT 1 FROM sessions WHERE user_id = users.id)`).all(now - SESSION_MS)) deleteAccount(id);
   db.prepare('DELETE FROM tokens WHERE expires <= ?').run(now);
   db.prepare('DELETE FROM sessions WHERE created <= ?').run(now - SESSION_MS);
+  db.prepare('DELETE FROM reports WHERE created <= ?').run(now - 90 * 864e5);
 }
 setInterval(sweep, 6e4).unref();
 

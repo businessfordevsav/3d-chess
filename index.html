@@ -87,7 +87,7 @@
   button.ghost:hover:not(:disabled) { background: var(--raised); border-color: var(--line); }
   button.link { background: none; border: none; padding: 4px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
   button.link:hover:not(:disabled) { background: none; color: var(--text); }
-  select, input[type="text"], input[type="password"], input[type="email"], input:not([type]) {
+  select, textarea, input[type="text"], input[type="password"], input[type="email"], input:not([type]) {
     font: inherit; color: var(--text); background: rgba(0, 0, 0, 0.35); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 9px 11px; width: 100%;
   }
   select:disabled { opacity: .45; }
@@ -393,7 +393,7 @@
       </select>
     </label>
     <label class="switch"><input type="checkbox" id="sound" checked> Sound</label>
-    <div class="row"><button id="save">Save PGN</button><button id="load" class="local-only">Load PGN</button></div>
+    <div class="row"><button id="save">Save PGN</button><button id="load" class="local-only">Load PGN</button><button id="reportBtn">Report a bug</button></div>
     <input type="file" id="pgnFile" accept=".pgn,text/plain" hidden>
   </section>
 </aside>
@@ -436,7 +436,7 @@
     </div>
     <button id="closeLobby" class="link">Back to the board</button>
     <aside id="menuAd" aria-label="Advertisement" hidden><span>Advertisement</span></aside>
-    <nav class="site-links" aria-label="More"><a href="/learn">Learn</a><a href="/leaderboard">Leaderboard</a><a href="/how-to-play">How to play</a><a href="/about">About</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>
+    <nav class="site-links" aria-label="More"><a href="/learn">Learn</a><a href="/leaderboard">Leaderboard</a><a href="/how-to-play">How to play</a><a href="/about">About</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/?report" class="report-link">Report a bug</a></nav>
   </div>
 </div>
 
@@ -497,7 +497,7 @@
       <button class="primary wide">Save new password</button>
     </form>
     <button type="button" id="authCancel" class="link" style="align-self: center">Close</button>
-    <nav class="site-links" aria-label="More" style="margin-top: 0"><a href="/learn">Learn</a><a href="/leaderboard">Leaderboard</a><a href="/how-to-play">How to play</a><a href="/about">About</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>
+    <nav class="site-links" aria-label="More" style="margin-top: 0"><a href="/learn">Learn</a><a href="/leaderboard">Leaderboard</a><a href="/how-to-play">How to play</a><a href="/about">About</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/?report" class="report-link">Report a bug</a></nav>
   </div>
 </dialog>
 <dialog id="settings">
@@ -589,6 +589,17 @@
   <p id="confirmText"></p>
   <form method="dialog"><button value="" class="ghost">Cancel</button><button id="confirmOk" value="ok"></button></form>
 </dialog>
+<dialog id="reportDlg">
+  <div class="settings">
+    <h2>Report a bug</h2>
+    <form id="reportForm" novalidate>
+      <label>What went wrong?<textarea id="reportText" rows="5" maxlength="2000" placeholder="What you did, what you expected, and what happened instead"></textarea></label>
+      <label class="switch" style="display: flex"><input type="checkbox" id="reportGame" checked> Include the moves of the game on screen</label>
+      <p class="err" role="alert"></p>
+      <div class="row" style="justify-content: flex-end"><button type="button" class="ghost" id="reportCancel">Cancel</button><button class="primary">Send report</button></div>
+    </form>
+  </div>
+</dialog>
 <dialog id="promo">
   <h2>Promote to</h2>
   <form method="dialog">
@@ -604,6 +615,12 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Chess } from 'chess.js';
+
+// the last few script errors, sent along with a bug report
+const recentErrors = [];
+const noteError = msg => { recentErrors.push(`${new Date().toISOString().slice(11, 19)} ${msg}`.slice(0, 300)); recentErrors.splice(0, recentErrors.length - 5); };
+addEventListener('error', e => noteError(e.message || 'a file failed to load'));
+addEventListener('unhandledrejection', e => noteError(String(e.reason?.message ?? e.reason)));
 
 const game = new Chess();
 let viewOnly = false; // a replayed game or a puzzle: never autosaved over your own game
@@ -1098,10 +1115,14 @@ renderer.domElement.addEventListener('pointerup', e => {
   if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
   ptr.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   ray.setFromCamera(ptr, camera);
-  const hit = ray.intersectObjects([pieceGroup, ...Object.values(squares)], true)[0];
-  let o = hit?.object;
-  while (o && !o.userData.sq) o = o.parent;
-  if (o) onSquare(o.userData.sq);
+  const sqs = ray.intersectObjects([pieceGroup, ...Object.values(squares)], true).map(h => {
+    let o = h.object;
+    while (o && !o.userData.sq) o = o.parent;
+    return o?.userData.sq;
+  }).filter(Boolean);
+  // a tall piece can stand in front of the square you meant: take the first one you can act on, else the nearest
+  const sq = sqs.find(s => targets.some(m => m.to === s) || game.get(s)?.color === game.turn()) ?? sqs[0];
+  if (sq) onSquare(sq);
 });
 
 const resumeSaved = () => { viewOnly = false; try { game.loadPgn(store.get('pgn') ?? ''); if (localResult()) game.reset(); } catch { game.reset(); } }; // a finished game isn't resumed
@@ -1166,7 +1187,11 @@ function connect(hello) {
   const ws = net = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
   ws.onopen = () => send(hello());
   ws.onmessage = e => onServer(JSON.parse(e.data));
-  ws.onerror = () => { if (!online) { btn('lobbyOnline').hidden = btn('puzzleBtn').hidden = true; btn('lobbyOffline').hidden = false; } }; // no server: local play only
+  ws.onerror = () => { // no server (the itch.io copy): local play only, and nowhere to send a bug report
+    if (online) return;
+    for (const el of [btn('lobbyOnline'), btn('puzzleBtn'), btn('reportBtn'), ...document.querySelectorAll('.report-link')]) el.hidden = true;
+    btn('lobbyOffline').hidden = false;
+  };
   ws.onclose = () => { if (online && net === ws) setTimeout(() => connect(rejoin), 1000); }; // keep trying to get back in
 }
 const rejoin = () => ({ t: 'join', room: online.room, token: seatStore.get('seat:' + online.room) });
@@ -1331,10 +1356,32 @@ async function enterSite() {
   if (/^\d{4}-\d{2}-\d{2}$/.test(params.get('puzzle') ?? '')) return startPuzzle(params.get('puzzle'));
   if (params.get('play') === 'computer') return idle().then(() => playLocal(modeEl.value === '2p' ? 'medium' : modeEl.value)); // from the landing pages
   if (params.get('play') === 'friend') { showLobby(); return btn('friendBtn').click(); }
+  if (params.has('report')) { history.replaceState(null, '', '/'); showLobby(); return openReport(); } // "Report a bug" on the site's pages
   if (!linkRoom) return showLobby();
   if (!seatStore.get('seat:' + linkRoom)) await ensurePlayer(); // to take the free seat; without an account the link still lets you watch
   connect(() => ({ t: 'join', room: linkRoom, token: seatStore.get('seat:' + linkRoom) }));
 }
+
+// --- report a bug: what the player writes, where they were, the game on screen and recent script errors ---
+function openReport() {
+  const f = btn('reportForm');
+  f.reset();
+  formMsg(f);
+  btn('reportDlg').showModal();
+}
+btn('reportBtn').onclick = openReport;
+for (const a of document.querySelectorAll('.report-link')) a.onclick = e => { e.preventDefault(); openReport(); };
+btn('reportCancel').onclick = () => btn('reportDlg').close();
+btn('reportForm').onsubmit = e => { e.preventDefault(); const f = e.target; busyForm(f, async () => {
+  const message = btn('reportText').value.trim();
+  if (message.length < 5) return formMsg(f, 'Describe the problem in a few words.');
+  const where = online ? `online, ${online.color ? 'playing ' + NAME[online.color] : 'watching'}` : puzzle ? 'puzzle' : modeEl.selectedOptions[0]?.text;
+  const r = await api('/api/report', { message, page: `${location.pathname} (${where}) · ${innerWidth}×${innerHeight}`,
+    game: btn('reportGame').checked ? `${game.pgn()}\nFEN ${game.fen()}` : '', errors: recentErrors.join('\n') });
+  if (!r.ok) return formMsg(f, r.error);
+  btn('reportDlg').close();
+  toast('Thanks! Your report was sent.');
+}); };
 
 // --- accounts: sign in, create account, password reset, account settings ---
 let me = null, resetToken = null;

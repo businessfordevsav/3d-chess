@@ -333,6 +333,27 @@ try {
   // IndexNow's proof of ownership: the key, at /<key>.txt
   assert.equal(await (await fetch(BASE + '/9ccd1fee3b1c59007a96b46363ce1eda.txt')).text(), '9ccd1fee3b1c59007a96b46363ce1eda');
 
+  // "Report a bug": stored with the reporter's account and browser, checked and rate-limited per network
+  const report = (body, headers = {}) => fetch(BASE + '/api/report', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': '10.77.0.1', ...headers }, body: JSON.stringify(body) });
+  const reporter = guestCookie();
+  assert.equal((await report({ message: 'The knight jumped to the wrong square', page: '/ (Pass and play)', game: '1. e4 *', errors: 'x is undefined' },
+    { cookie: reporter, 'user-agent': 'TestBrowser/1' })).status, 201);
+  assert.equal((await report({ message: 'hey' })).status, 400, 'too short');
+  assert.equal((await report({ message: 'x'.repeat(2001) })).status, 400, 'too long');
+  assert.equal((await report({ message: 42 })).status, 400, 'not a string');
+  assert.equal((await fetch(BASE + '/api/report', { method: 'POST', body: 'message=hello+there' })).status, 415, 'a plain form post (CSRF) is refused');
+  const rdb = new DatabaseSync(DB_FILE);
+  const rep = rdb.prepare('SELECT r.*, u.name FROM reports r LEFT JOIN users u ON u.id = r.user_id').get();
+  assert.deepEqual([rep.message, rep.page, rep.game, rep.errors, rep.ua, !!rep.name], ['The knight jumped to the wrong square', '/ (Pass and play)', '1. e4 *', 'x is undefined', 'TestBrowser/1', true]);
+  for (let i = 0; i < 4; i++) await report({ message: `report number ${i}` });
+  assert.equal((await report({ message: 'one too many' })).status, 429, 'five reports an hour per network');
+  // deleting the account keeps the report but drops the link to the account
+  const { user: who } = await (await fetch(BASE + '/api/me', { headers: { cookie: reporter } })).json();
+  assert.equal((await fetch(BASE + '/api/account/delete', { method: 'POST', headers: { 'content-type': 'application/json', cookie: reporter },
+    body: JSON.stringify({ confirm: who.name }) })).status, 200);
+  assert.deepEqual({ ...rdb.prepare('SELECT user_id FROM reports WHERE id = ?').get(rep.id) }, { user_id: null });
+  rdb.close();
+
   console.log('rooms: all checks passed');
   for (const x of [a, b2, c, lob, s1, s2]) x.ws.close();
 } finally {

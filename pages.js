@@ -6,13 +6,13 @@ import { ARTICLES } from './learn.js';
 // The pages beside the game: learn articles, how to play, about, privacy, terms, the leaderboard and public player profiles.
 // Rendered on the server as plain HTML with no scripts (so the default CSP applies), styled by /pages.css,
 // so they load fast and search engines can read them in full.
-const UPDATED = '24 October 2026'; // privacy and terms: change when their text changes
+const UPDATED = '17 December 2026'; // privacy and terms: change when their text changes
 // pages.css is cached for a day, so its link carries a hash of its contents: a changed file is a new URL
 const CSS_VERSION = createHash('sha256').update(readFileSync(new URL('./pages.css', import.meta.url))).digest('hex').slice(0, 10);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const day = ms => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const NAV = [['/puzzle', 'Daily puzzle'], ['/learn', 'Learn'], ['/leaderboard', 'Leaderboard'], ['/how-to-play', 'How to play'], ['/about', 'About']];
-const FOOT = [...NAV, ['/play-chess-against-computer', 'Play the computer'], ['/play-chess-with-friends', 'Play a friend'], ['/privacy', 'Privacy'], ['/terms', 'Terms']];
+const FOOT = [...NAV, ['/play-chess-against-computer', 'Play the computer'], ['/play-chess-with-friends', 'Play a friend'], ['/privacy', 'Privacy'], ['/terms', 'Terms'], ['/?report', 'Report a bug']];
 const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 // a position as a plain SVG board (no scripts, so the strict CSP holds), White at the bottom unless flipped
 export function boardSvg(fen, { flip = false, label = 'Chess position' } = {}) {
@@ -246,7 +246,7 @@ ${body.replaceAll('<!--ad-->', AD || '')}
   <li>3D rendering by <a href="https://threejs.org/" rel="noopener">three.js</a> (MIT); move rules by <a href="https://github.com/jhlywa/chess.js" rel="noopener">chess.js</a> (BSD-2-Clause).</li>
 </ul>
 <h2>Contact</h2>
-<p>Questions, bugs or ideas? Please ${contact}.</p>
+<p>Found a bug? Use <a href="/?report">Report a bug</a> (also in the game's menu and settings); it sends us what went wrong along with the game on screen. Questions or ideas? Please ${contact}.</p>
 <a class="cta" href="/">Play now</a>`,
     },
     '/privacy': {
@@ -272,6 +272,8 @@ ${body.replaceAll('<!--ad-->', AD || '')}
 <p>If you use Google, we receive your Google account's ID, email address and name. We use them only to sign you in and to suggest a username. We don't get access to anything else in your Google account.</p>
 <h3>Guest accounts</h3>
 <p>Continuing as a guest creates a temporary account with a generated name and no email. It is deleted when you sign out, or after 30 days, unless you save it as a full account.</p>
+<h3>Bug reports</h3>
+<p>If you use "Report a bug", we keep what you write, the page you were on, your browser's name and version, your account name if you're signed in, recent script errors and, if you leave the box ticked, the moves of the game on screen. Reports are read only to fix problems and are deleted after 90 days.</p>
 <h3>Network addresses</h3>
 <p>We use your IP address to limit abuse (for example, too many sign-ups or connections) and to play games between two accounts on the same network unrated. Addresses are kept in memory for these limits, and with a game room while it is in progress, not in your account.</p>
 
@@ -520,6 +522,7 @@ ${archive.length ? `<h2>Earlier puzzles</h2>
   const gamesPerDay = perDay('games', 'ended'), signupsPerDay = perDay('users', 'created');
   const breakdown = col => db.prepare(`SELECT ${col} AS k, COUNT(*) AS n FROM games GROUP BY k ORDER BY n DESC LIMIT 12`);
   const byTc = breakdown('tc'), byReason = breakdown('reason'), byWinner = breakdown('winner');
+  const reports = db.prepare(`SELECT r.*, u.name FROM reports r LEFT JOIN users u ON u.id = r.user_id ORDER BY r.created DESC LIMIT 50`);
   const newest = db.prepare('SELECT name, created, email_verified, google_sub IS NOT NULL AS google FROM users WHERE guest = 0 ORDER BY created DESC LIMIT 15');
 
   function admin({ online, rooms }) {
@@ -552,6 +555,11 @@ ${table('<th>Day (UTC)</th><th class="num">Games</th><th></th><th class="num">Si
 ${counted('Results', byWinner.all(), k => ({ w: 'White won', b: 'Black won' })[k] ?? 'Draw')}
 ${counted('Clock', byTc.all(), k => k === 'none' ? 'No clock' : k)}
 ${counted('Ending', byReason.all(), k => k)}
+<h2 id="reports">Bug reports</h2>
+${(() => { const rs = reports.all(); return rs.length ? rs.map(r => `<details class="report"><summary><b>${esc(r.message.slice(0, 90))}${r.message.length > 90 ? '…' : ''}</b> <span class="muted">· ${r.name ? esc(r.name) : 'signed out'} · ${new Date(r.created).toISOString().slice(0, 16).replace('T', ' ')} UTC</span></summary>
+<p>${esc(r.message)}</p>
+<p class="muted">Page: ${esc(r.page || '—')}<br>Browser: ${esc(r.ua || '—')}</p>
+${r.game ? `<pre>${esc(r.game)}</pre>` : ''}${r.errors ? `<p class="muted">Script errors:</p><pre>${esc(r.errors)}</pre>` : ''}</details>`).join('\n') : '<p class="muted">No reports. Reports are deleted after 90 days.</p>'; })()}
 <h2>Newest accounts</h2>
 ${table('<th>Player</th><th class="hide-sm">Sign-in</th><th class="num">Joined</th>', newest.all().map(u =>
   `<tr><td>${playerLink(u.name)}</td><td class="hide-sm muted">${[u.email_verified && 'verified email', u.google && 'Google'].filter(Boolean).join(', ') || '—'}</td><td class="num muted">${day(u.created)}</td></tr>`))}`,
