@@ -606,6 +606,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Chess } from 'chess.js';
 
 const game = new Chess();
+let viewOnly = false; // a replayed game or a puzzle: never autosaved over your own game
 
 // --- scene ---
 const scene = new THREE.Scene();
@@ -968,7 +969,7 @@ function showOver(r) {
   btn('shareGame').onclick = () => shareLink(`${location.origin}/game/${r.gameId}`, `${resultTitle(r)} on 3D Chess`);
   if (!over.open) ask(over).then(v => {
     if (v !== 'again') return;
-    online ? send({ t: 'rematch' }) : restart(() => game.reset());
+    online ? send({ t: 'rematch' }) : restart(() => { viewOnly = false; game.reset(); });
   });
 }
 
@@ -978,7 +979,7 @@ function update() {
   paint();
   showCaptured();
   showMoves();
-  if (!online) store.set('pgn', game.pgn()); // autosave, restored on reload
+  if (!online && !viewOnly) store.set('pgn', currentResult() ? '' : game.pgn()); // autosave the game in progress, restored on reload
   const res = currentResult();
   let text = res ? (res.winner || res.reason === 'aborted' ? `${resultTitle(res)} · ${resultReason(res)}` : resultReason(res))
     : `${NAME[game.turn()]} to move${game.inCheck() ? ' (check!)' : ''}`;
@@ -1042,6 +1043,7 @@ async function startPuzzle(day) {
   btn('lobby').hidden = true;
   modeEl.value = '2p';
   shownOver = null;
+  viewOnly = true;
   await restart(() => game.load(r.fen));
   puzzle = { day, solution: r.solution, i: 0, color: game.turn() };
   toast(`Puzzle: ${puzzle.color === 'w' ? 'White' : 'Black'} to move. Find the best move.`, 'info', 6000);
@@ -1102,6 +1104,7 @@ renderer.domElement.addEventListener('pointerup', e => {
   if (o) onSquare(o.userData.sq);
 });
 
+const resumeSaved = () => { viewOnly = false; try { game.loadPgn(store.get('pgn') ?? ''); if (localResult()) game.reset(); } catch { game.reset(); } }; // a finished game isn't resumed
 async function restart(fn) {
   if (busy) return;
   busy = true;
@@ -1119,9 +1122,9 @@ document.getElementById('undo').onclick = () => restart(() => {
 });
 document.getElementById('reset').onclick = async () => {
   if (game.history().length && !currentResult() && !await askConfirm('Start a new game?', 'The current game will be lost.', 'New game')) return;
-  restart(() => game.reset());
+  restart(() => { viewOnly = false; game.reset(); });
 };
-document.getElementById('flip').onclick = () => restart(flipCamera);
+document.getElementById('flip').onclick = async () => { const p = puzzle; await restart(flipCamera); puzzle = p; }; // turning the board doesn't end a puzzle
 autoflip.onchange = modeEl.onchange = sideEl.onchange = () => restart(() => {});
 themeEl.onchange = () => { store.set('theme', themeEl.value); applyTheme(themeEl.value); paint(); };
 soundEl.onchange = () => store.set('sound', soundEl.checked ? 'on' : 'off');
@@ -1141,7 +1144,7 @@ pgnFile.onchange = async () => {
   pgnFile.value = ''; // lets the same file be picked again
   if (!text) return;
   try { new Chess().loadPgn(text); } catch { return toast("That file isn't a PGN this game can read.", 'error'); } // validate on a scratch board first
-  restart(() => game.loadPgn(text));
+  restart(() => { viewOnly = false; game.loadPgn(text); });
 };
 
 // --- online play: private 1v1 rooms on the game server (server.js) ---
@@ -1248,7 +1251,8 @@ btn('friendBtn').onclick = async () => {
   const tc = await ask(document.getElementById('tcPick'));
   if (tc && await ensurePlayer()) toServer({ t: 'create', tc });
 };
-const playLocal = mode => { send({ t: 'cancelSeek' }); btn('lobby').hidden = true; modeEl.value = mode; restart(() => {}); };
+// from a replay or a puzzle, playing goes back to your own saved game
+const playLocal = mode => { send({ t: 'cancelSeek' }); btn('lobby').hidden = true; modeEl.value = mode; restart(() => { if (viewOnly) resumeSaved(); }); };
 btn('vsCpu').onclick = () => playLocal(modeEl.value === '2p' ? 'medium' : modeEl.value);
 btn('local2p').onclick = () => playLocal('2p');
 btn('puzzleBtn').onclick = () => { send({ t: 'cancelSeek' }); startPuzzle('latest'); };
@@ -1595,6 +1599,7 @@ async function replayGame(id) {
   btn('lobby').hidden = true;
   modeEl.value = '2p';
   shownOver = null;
+  viewOnly = true;
   restart(() => game.loadPgn(r.pgn));
 }
 async function openProfile(name) {
@@ -1651,7 +1656,7 @@ addEventListener('resize', () => {
 });
 fitCamera();
 
-restart(() => { if (!linkRoom) try { game.loadPgn(store.get('pgn') ?? ''); } catch {} }); // resume the autosaved local game (not on a game link)
+restart(() => { if (!linkRoom) resumeSaved(); }); // resume the autosaved local game (not on a game link)
 renderer.setAnimationLoop(() => { controls.update(); if (dirty) { dirty = false; renderer.render(scene, camera); } });
 Object.assign(window, { game, restart }); // console debugging: restart(() => game.load(fen))
 </script>
