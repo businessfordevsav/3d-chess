@@ -322,6 +322,9 @@ try {
   assert.equal((await (await fetch(BASE + '/api/puzzles/latest')).json()).day, today, 'the menu\'s Daily puzzle button');
   const puzPage = await (await fetch(BASE + '/puzzle')).text();
   assert.match(puzPage, /<h1>White to move and mate in 3<\/h1>/);
+  const css = puzPage.match(/href="(\/pages\.css\?v=[0-9a-f]{10})"/)?.[1];
+  assert.ok(css, 'the stylesheet link is versioned, so a deploy reaches browsers that cached the old one');
+  assert.equal((await fetch(BASE + css)).status, 200);
   assert.match(puzPage, /<b>Rh4\+<\/b> <span class="muted">Rh5<\/span>/);
   assert.match(puzPage, new RegExp(`href="/\\?puzzle=${today}"`));
   assert.equal((await fetch(BASE + '/puzzle/' + today, { redirect: 'manual' })).headers.get('location'), '/puzzle');

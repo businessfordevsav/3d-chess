@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { Chess } from 'chess.js';
 import { ARTICLES } from './learn.js';
 
@@ -5,6 +7,8 @@ import { ARTICLES } from './learn.js';
 // Rendered on the server as plain HTML with no scripts (so the default CSP applies), styled by /pages.css,
 // so they load fast and search engines can read them in full.
 const UPDATED = '24 October 2026'; // privacy and terms: change when their text changes
+// pages.css is cached for a day, so its link carries a hash of its contents: a changed file is a new URL
+const CSS_VERSION = createHash('sha256').update(readFileSync(new URL('./pages.css', import.meta.url))).digest('hex').slice(0, 10);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const day = ms => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const NAV = [['/puzzle', 'Daily puzzle'], ['/learn', 'Learn'], ['/leaderboard', 'Leaderboard'], ['/how-to-play', 'How to play'], ['/about', 'About']];
@@ -56,7 +60,7 @@ ${noindex ? '<meta name="robots" content="noindex">\n' : ''}${ADS ? `<meta name=
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/pages.css">
+<link rel="stylesheet" href="/pages.css?v=${CSS_VERSION}">
 ${withAds(body) ? `<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${ADS.client}" crossorigin="anonymous"></script>
 <script src="/ads.js" defer></script>
 ` : ''}</head>
