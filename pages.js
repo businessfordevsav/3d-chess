@@ -58,9 +58,8 @@ ${noindex ? '<meta name="robots" content="noindex">\n' : ''}${ADS ? `<meta name=
 <meta property="og:url" content="${APP_URL}${path}">
 <meta property="og:image" content="${APP_URL}/og-image.jpg">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/cormorant-garamond-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/pages.css?v=${CSS_VERSION}">
 ${withAds(body) ? `<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${ADS.client}" crossorigin="anonymous"></script>
 <script src="/ads.js" defer></script>
@@ -296,7 +295,6 @@ ${ADS ? `
 ` : ''}
 <h2>Other services</h2>
 <ul>
-  <li><b>Google Fonts</b>: the site's fonts are loaded from Google, which receives your IP address and browser details when they load.</li>
   <li><b>Google</b>, if you choose to sign in with it.</li>${ADS ? '\n  <li><b>Google AdSense</b>, which shows the ads (see Advertising).</li>' : ''}
   <li><b>Email delivery</b>: account emails are sent through our mail provider.</li>
 </ul>

@@ -12,6 +12,7 @@ COPY server.js glicko2.js pages.js learn.js index.html pages.css ads.js icon.svg
      icon-192.png icon-512.png site.webmanifest ./
 COPY vendor ./vendor
 COPY models ./models
+COPY fonts ./fonts
 
 RUN mkdir -p /data && chown node:node /data
 USER node

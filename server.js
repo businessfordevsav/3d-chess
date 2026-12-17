@@ -18,7 +18,7 @@ import { sitePages } from './pages.js';
 const ROOT = import.meta.dirname, PORT = process.env.PORT || 3000;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.gltf': 'model/gltf+json', '.bin': 'application/octet-stream', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml',
   '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.png': 'image/png', '.xml': 'application/xml; charset=utf-8',
-  '.webmanifest': 'application/manifest+json; charset=utf-8' };
+  '.webmanifest': 'application/manifest+json; charset=utf-8', '.woff2': 'font/woff2' };
 
 // --- database: accounts, sessions, one-time links, finished games ---
 const DB_FILE = process.env.DB_FILE || join(ROOT, 'data', 'chess.db');
@@ -309,7 +309,7 @@ if (process.env.ADSENSE_CLIENT && !ADS) console.warn('warning: ADSENSE_CLIENT sh
 // the hosts AdSense loads scripts, ad frames, pixels and its consent message from
 const AD_HOSTS = 'https://*.googlesyndication.com https://*.google.com https://*.gstatic.com https://*.doubleclick.net https://*.adtrafficquality.google';
 const csp = (scriptHashes = []) => ["default-src 'self'", ["script-src 'self'", ...scriptHashes.map(h => `'sha256-${h}'`), ...(ADS ? [AD_HOSTS] : [])].join(' '),
-  "worker-src 'self'", "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", "font-src https://fonts.gstatic.com",
+  "worker-src 'self'", "style-src 'self' 'unsafe-inline'", "font-src 'self'",
   `img-src 'self' data: blob:${ADS ? ' https:' : ''}`, `connect-src 'self'${ADS ? ' ' + AD_HOSTS : ''}`, ...(ADS ? [`frame-src ${AD_HOSTS}`] : []),
   "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'"].join('; ');
 // hashes of the inline scripts that run (the import map and the module); JSON-LD is data, not script, so it's skipped
@@ -319,7 +319,7 @@ const SECURITY_HEADERS = {
   'Content-Security-Policy': csp(),
   'X-Frame-Options': 'DENY', // no framing: stops clickjacking of Resign and similar buttons
   'X-Content-Type-Options': 'nosniff',
-  // game links and one-time links in the URL don't leak to the font host; with ads on, other sites get only
+  // game links and one-time links in the URL don't leak to other sites; with ads on, other sites get only
   // the origin, which AdSense needs to serve ads for this site
   'Referrer-Policy': ADS ? 'strict-origin-when-cross-origin' : 'same-origin',
 };
@@ -644,7 +644,7 @@ function publicFile(path) {
   if (path === '/' || /^\/g\/[a-z0-9]+$/.test(path)) return 'index.html';
   if (path === '/favicon.ico') return 'icon.svg'; // browsers that still ask for it get the same icon
   if (PUBLIC_FILES.has(path.slice(1))) return path.slice(1);
-  if (path.startsWith('/models/') || path.startsWith('/vendor/')) return path.slice(1);
+  if (path.startsWith('/models/') || path.startsWith('/vendor/') || path.startsWith('/fonts/')) return path.slice(1);
   return null;
 }
 async function serveFile(req, res, file, path) {
@@ -653,8 +653,9 @@ async function serveFile(req, res, file, path) {
   const page = file === 'index.html';
   let etag = `W/"${info.size.toString(36)}-${Math.floor(info.mtimeMs).toString(36)}"`;
   const type = TYPES[extname(file)] ?? 'application/octet-stream';
-  // the page revalidates every time (it changes with deploys); libraries, the model and images are cached for a day
-  res.setHeader('Cache-Control', page ? 'no-cache' : 'public, max-age=86400');
+  // the page revalidates every time (it changes with deploys); fonts never change under a name, so a year;
+  // libraries, the model and images are cached for a day
+  res.setHeader('Cache-Control', page ? 'no-cache' : file.startsWith('fonts/') ? 'public, max-age=31536000, immutable' : 'public, max-age=86400');
   if (path.startsWith('/g/')) res.setHeader('X-Robots-Tag', 'noindex, nofollow'); // private game links stay out of search results
   let body = await readFile(join(ROOT, file));
   if (page) {
