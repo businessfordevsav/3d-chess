@@ -18,7 +18,7 @@ import { sitePages } from './pages.js';
 const ROOT = import.meta.dirname, PORT = process.env.PORT || 3000;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.gltf': 'model/gltf+json', '.bin': 'application/octet-stream', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml',
   '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.png': 'image/png', '.xml': 'application/xml; charset=utf-8',
-  '.webmanifest': 'application/manifest+json; charset=utf-8', '.woff2': 'font/woff2' };
+  '.webmanifest': 'application/manifest+json; charset=utf-8', '.woff2': 'font/woff2', '.webp': 'image/webp' };
 
 // --- database: accounts, sessions, one-time links, finished games ---
 const DB_FILE = process.env.DB_FILE || join(ROOT, 'data', 'chess.db');
