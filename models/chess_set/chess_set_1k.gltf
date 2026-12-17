@@ -942,7 +942,7 @@
     {
       "mimeType": "image/jpeg",
       "name": "chess_set_pieces_white_rough",
-      "uri": "textures/chess_set_pieces_white_arm_1k.jpg"
+      "uri": "textures/chess_set_pieces_white_arm_512.jpg"
     },
     {
       "mimeType": "image/jpeg",
@@ -957,7 +957,7 @@
     {
       "mimeType": "image/jpeg",
       "name": "chess_set_board_rough",
-      "uri": "textures/chess_set_board_arm_1k.jpg"
+      "uri": "textures/chess_set_board_arm_512.jpg"
     },
     {
       "mimeType": "image/jpeg",
@@ -972,7 +972,7 @@
     {
       "mimeType": "image/jpeg",
       "name": "chess_set_pieces_black_rough",
-      "uri": "textures/chess_set_pieces_black_arm_1k.jpg"
+      "uri": "textures/chess_set_pieces_black_arm_512.jpg"
     }
   ],
   "accessors": [

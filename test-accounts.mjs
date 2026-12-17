@@ -101,7 +101,7 @@ try {
     assert.ok(mail.text.startsWith('Hi ben'), 'personal greeting');
     const token = linkToken(mail, 'verify');
     assert.ok(token, 'link with a token');
-    assert.equal((await post('/api/verify', { token: token.replace(/.$/, '0') })).status, 400, 'a tampered token');
+    assert.equal((await post('/api/verify', { token: token.slice(0, -1) + (token.endsWith('0') ? '1' : '0') })).status, 400, 'a tampered token'); // always a different last digit
     assert.equal((await post('/api/verify', { token })).status, 200);
     assert.equal((await me(c)).emailVerified, true);
     assert.equal((await post('/api/verify', { token })).status, 400, 'used twice');
