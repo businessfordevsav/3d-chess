@@ -70,8 +70,10 @@ async function fetchPuzzle() {
   const r = await fetch(PUZZLE_URL, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(10000) });
   const p = r.ok && (await r.json()).puzzle;
   if (!p || !validPuzzle(p)) throw new Error('daily puzzle: unexpected answer');
-  db.prepare('INSERT OR IGNORE INTO puzzles VALUES (?, ?, ?, ?, ?, ?)').run(day, String(p.id).slice(0, 20), p.fen, JSON.stringify(p.solution),
+  const before = db.prepare('SELECT day FROM puzzles ORDER BY day DESC LIMIT 1').get()?.day;
+  const { changes } = db.prepare('INSERT OR IGNORE INTO puzzles VALUES (?, ?, ?, ?, ?, ?)').run(day, String(p.id).slice(0, 20), p.fen, JSON.stringify(p.solution),
     Number.isInteger(p.rating) ? p.rating : null, (Array.isArray(p.themes) ? p.themes : []).filter(t => /^[A-Za-z0-9]{1,30}$/.test(t)).join(' '));
+  if (changes) { indexNow('/puzzle'); if (before) indexNow(`/puzzle/${before}`); } // today's page changed, yesterday's moved to the archive
 }
 const getPuzzle = () => fetchPuzzle().catch(e => console.warn(String(e.message ?? e)));
 getPuzzle();
@@ -181,6 +183,21 @@ const validPassword = p => p.length >= 8 && p.length <= 200;
 // --- email: verification and password-reset links, over SMTP ---
 // Without SMTP_HOST (local development, tests) messages go to the console instead, as one "MAIL {json}" line.
 const APP_URL = (process.env.APP_URL || `http://localhost:${PORT}`).replace(/\/+$/, '');
+
+// --- IndexNow: tells Bing, Yandex and the other IndexNow engines about new pages within minutes (indexnow.org) ---
+// The key is public by design: it's served at /<key>.txt to prove the site sent the list. Only on the real (https) site.
+const INDEXNOW_KEY = '9ccd1fee3b1c59007a96b46363ce1eda';
+const freshPages = new Set();
+function indexNow(path) { if (APP_URL.startsWith('https://')) freshPages.add(APP_URL + path); }
+async function sendIndexNow() {
+  if (!freshPages.size) return;
+  const urlList = [...freshPages].slice(0, 10000);
+  freshPages.clear();
+  const r = await fetch('https://api.indexnow.org/indexnow', { method: 'POST', headers: { 'content-type': 'application/json; charset=utf-8' },
+    body: JSON.stringify({ host: new URL(APP_URL).host, key: INDEXNOW_KEY, urlList }), signal: AbortSignal.timeout(10000) });
+  if (!r.ok && r.status !== 202) throw new Error(`IndexNow answered ${r.status}`);
+}
+setInterval(() => sendIndexNow().catch(e => console.warn(String(e.message ?? e))), 10 * 6e4).unref(); // batched: one request per 10 minutes at most
 const mailer = process.env.SMTP_HOST && nodemailer.createTransport({
   host: process.env.SMTP_HOST, port: Number(process.env.SMTP_PORT || 587), secure: Number(process.env.SMTP_PORT) === 465,
   auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined,
@@ -660,6 +677,7 @@ const server = createServer(async (req, res) => {
   // for Docker's HEALTHCHECK and uptime monitors: up, and the database answers
   if (path === '/healthz') return res.writeHead(200, { 'Content-Type': TYPES['.txt'], 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' })
     .end(db.prepare('SELECT 1 AS ok').get().ok ? 'ok\n' : 'db\n');
+  if (path === `/${INDEXNOW_KEY}.txt`) return res.writeHead(200, { 'Content-Type': TYPES['.txt'] }).end(INDEXNOW_KEY);
   if (path === '/robots.txt') return res.writeHead(200, { 'Content-Type': TYPES['.txt'], 'Cache-Control': 'public, max-age=3600' }).end(robotsTxt());
   // AdSense's authorized-seller file; f08c47fec0942fa0 is Google's own fixed id
   if (path === '/ads.txt' && ADS) return res.writeHead(200, { 'Content-Type': TYPES['.txt'], 'Cache-Control': 'public, max-age=3600' })
@@ -779,6 +797,7 @@ function saveGame(room) {
   r.gameId = Number(db.prepare(`INSERT INTO games (white, black, tc, pgn, winner, reason, rated, white_change, black_change, ended)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(w?.id ?? null, b?.id ?? null, room.tc, g.pgn(), r.winner, r.reason,
     rated ? 1 : 0, r.changes?.w ?? null, r.changes?.b ?? null, Date.now()).lastInsertRowid); // players get its /game/<id> page to share
+  if (rated && g.history().length >= 20) for (const p of [`/game/${r.gameId}`, `/u/${w.name}`, `/u/${b.name}`]) indexNow(p); // the pages the sitemap lists
 }
 
 // Losing on time is a draw when the opponent could never checkmate (FIDE 6.9). We use the common

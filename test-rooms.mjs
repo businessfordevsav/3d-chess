@@ -327,6 +327,8 @@ try {
   assert.equal((await fetch(BASE + '/puzzle/' + today, { redirect: 'manual' })).headers.get('location'), '/puzzle');
   assert.equal((await fetch(BASE + '/puzzle/2001-01-01')).status, 404);
   for (const p of ['/play-chess-against-computer', '/play-chess-with-friends']) assert.equal((await fetch(BASE + p)).status, 200, p);
+  // IndexNow's proof of ownership: the key, at /<key>.txt
+  assert.equal(await (await fetch(BASE + '/9ccd1fee3b1c59007a96b46363ce1eda.txt')).text(), '9ccd1fee3b1c59007a96b46363ce1eda');
 
   console.log('rooms: all checks passed');
   for (const x of [a, b2, c, lob, s1, s2]) x.ws.close();
