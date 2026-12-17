@@ -354,6 +354,26 @@ try {
   assert.deepEqual({ ...rdb.prepare('SELECT user_id FROM reports WHERE id = ?').get(rep.id) }, { user_id: null });
   rdb.close();
 
+  // analytics: daily totals only; a browser counts once a day, bots not at all
+  const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36';
+  const visit = (path, headers = {}) => fetch(BASE + path, { headers: { 'user-agent': CHROME, 'x-forwarded-for': '10.88.0.1', ...headers } }).then(r => r.text());
+  await visit('/', { referer: 'https://www.google.com/' });
+  await visit('/learn');
+  await visit('/?ref=itch');
+  await visit('/game/' + saved.id); // grouped as /game/:id
+  await visit('/', { 'x-forwarded-for': '10.88.0.2', 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148', 'cf-ipcountry': 'IN' });
+  await visit('/', { 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' });
+  await visit('/nope'); // a 404 is not a page view
+  const ev = name => fetch(BASE + '/api/event', { method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': CHROME }, body: JSON.stringify({ name }) });
+  assert.equal((await ev('puzzle_solved')).status, 204);
+  await ev('puzzle_solved');
+  await ev('drop table'); // not an event we know: ignored
+  const sdb = new DatabaseSync(DB_FILE), stat = (kind, key) => sdb.prepare('SELECT SUM(n) AS n FROM stats WHERE kind = ? AND key = ?').get(kind, key).n;
+  assert.deepEqual([stat('visitors', 'all'), stat('views', '/'), stat('views', '/learn'), stat('views', '/game/:id'), stat('views', '/nope')], [2, 3, 1, 1, null]);
+  assert.deepEqual([stat('source', 'google.com'), stat('source', 'itch'), stat('device', 'desktop'), stat('device', 'mobile'), stat('country', 'IN')], [1, 1, 1, 1, 1]);
+  assert.deepEqual([stat('event', 'puzzle_solved'), stat('event', 'drop table'), stat('event', 'friend_game_created') > 0], [2, null, true]);
+  sdb.close();
+
   console.log('rooms: all checks passed');
   for (const x of [a, b2, c, lob, s1, s2]) x.ws.close();
 } finally {

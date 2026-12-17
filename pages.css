@@ -123,3 +123,4 @@ details summary { cursor: pointer; color: var(--muted); }
 details pre { white-space: pre-wrap; font: 13px/1.6 var(--mono); }
 details.report { border-top: 1px solid var(--line); padding: 10px 0; }
 details.report summary b { color: var(--text); font-weight: 500; }
+.split { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0 28px; }

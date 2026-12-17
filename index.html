@@ -616,6 +616,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Chess } from 'chess.js';
 
+// anonymous counts for the site's own stats (/admin): an action's name and nothing else, no cookie or ID
+const track = name => fetch('/api/event', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }), keepalive: true }).catch(() => {});
+
 // the last few script errors, sent along with a bug report
 const recentErrors = [];
 const noteError = msg => { recentErrors.push(`${new Date().toISOString().slice(11, 19)} ${msg}`.slice(0, 300)); recentErrors.splice(0, recentErrors.length - 5); };
@@ -970,6 +973,7 @@ const over = document.getElementById('over'), againBtn = document.getElementById
 let shownOver = null; // which finished game the dialog was last shown for
 // the phone's share sheet where there is one, otherwise the clipboard
 function shareLink(url, title) {
+  track('share');
   if (navigator.share) return navigator.share({ url, title }).catch(() => {});
   navigator.clipboard?.writeText(url).then(() => toast('Link copied. Paste it anywhere to share the game.'), () => toast(url, 'info', 10000));
 }
@@ -1027,6 +1031,7 @@ function update() {
   statusEl.textContent = statusEl.title = baseStatus = text;
   const key = res && game.pgn() + res.reason;
   if (key && key !== shownOver && btn('lobby').hidden) {
+    if (!online && !viewOnly) track('local_game_finished'); // not a replay or a puzzle
     shownOver = key;
     setTimeout(() => { // after the last move lands, and only if that game is still the one on the board
       const now = currentResult();
@@ -1063,6 +1068,7 @@ async function startPuzzle(day) {
   viewOnly = true;
   await restart(() => game.load(r.fen));
   puzzle = { day, solution: r.solution, i: 0, color: game.turn() };
+  track('puzzle_started');
   toast(`Puzzle: ${puzzle.color === 'w' ? 'White' : 'Black'} to move. Find the best move.`, 'info', 6000);
 }
 async function puzzleStep(m) {
@@ -1078,6 +1084,7 @@ async function puzzleStep(m) {
   puzzle.i++;
   if (puzzle.i >= puzzle.solution.length || game.isCheckmate()) {
     puzzle = null;
+    track('puzzle_solved');
     return toast('Puzzle solved! A new one arrives every day.', 'info', 7000);
   }
   const reply = puzzle.solution[puzzle.i++];
@@ -1270,14 +1277,14 @@ function showLobbyGames(games) {
     return li;
   }));
 }
-for (const b of document.querySelectorAll('#seekBtns button')) b.onclick = async () => { if (await ensurePlayer()) toServer({ t: 'seek', tc: b.dataset.tc }); };
+for (const b of document.querySelectorAll('#seekBtns button')) b.onclick = async () => { if (await ensurePlayer()) { track('seek'); toServer({ t: 'seek', tc: b.dataset.tc }); } };
 btn('cancelSeek').onclick = () => send({ t: 'cancelSeek' });
 btn('friendBtn').onclick = async () => {
   const tc = await ask(document.getElementById('tcPick'));
   if (tc && await ensurePlayer()) toServer({ t: 'create', tc });
 };
 // from a replay or a puzzle, playing goes back to your own saved game
-const playLocal = mode => { send({ t: 'cancelSeek' }); btn('lobby').hidden = true; modeEl.value = mode; restart(() => { if (viewOnly) resumeSaved(); }); };
+const playLocal = mode => { track(mode === '2p' ? 'pass_and_play' : 'play_computer'); send({ t: 'cancelSeek' }); btn('lobby').hidden = true; modeEl.value = mode; restart(() => { if (viewOnly) resumeSaved(); }); };
 btn('vsCpu').onclick = () => playLocal(modeEl.value === '2p' ? 'medium' : modeEl.value);
 btn('local2p').onclick = () => playLocal('2p');
 btn('puzzleBtn').onclick = () => { send({ t: 'cancelSeek' }); startPuzzle('latest'); };
@@ -1647,6 +1654,7 @@ async function replayGame(id) {
   modeEl.value = '2p';
   shownOver = null;
   viewOnly = true;
+  track('replay');
   restart(() => game.loadPgn(r.pgn));
 }
 async function openProfile(name) {

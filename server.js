@@ -142,7 +142,38 @@ const signupLimit = limiter(5, 60 * 6e4), loginLimit = limiter(20, 15 * 6e4);
 const mailIpLimit = limiter(5, 60 * 6e4), mailUserLimit = limiter(3, 60 * 6e4); // reset/verification emails
 const guestLimit = limiter(10, 60 * 6e4), usernameLimit = limiter(120, 6e4); // new guest accounts; username checks/suggestions
 const reportLimit = limiter(5, 60 * 6e4); // bug reports per network
-const LIMITERS = [signupLimit, loginLimit, mailIpLimit, mailUserLimit, guestLimit, usernameLimit, reportLimit];
+const eventLimit = limiter(120, 60 * 6e4); // analytics events per network
+const LIMITERS = [signupLimit, loginLimit, mailIpLimit, mailUserLimit, guestLimit, usernameLimit, reportLimit, eventLimit];
+
+// --- analytics: daily totals only. No cookies, nothing stored in the browser, no row per visitor. ---
+// A unique visitor is a hash of address + browser with a random salt that changes every UTC day and is never
+// stored, so nobody can be followed from one day to the next (as Plausible does it).
+db.exec('CREATE TABLE IF NOT EXISTS stats (day TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, kind, key))');
+const bumpStat = db.prepare('INSERT INTO stats VALUES (?, ?, ?, 1) ON CONFLICT DO UPDATE SET n = n + 1');
+const count = (kind, key) => bumpStat.run(new Date().toISOString().slice(0, 10), kind, String(key).slice(0, 80));
+const BOT = /bot|crawl|spider|slurp|preview|lighthouse|headless|monitor|curl|wget|python|java\/|go-http|node|axios|facebookexternalhit|embedly|whatsapp/i;
+const isBot = req => { const ua = req.headers['user-agent']; return !ua || BOT.test(ua); };
+// the client's own actions, from /api/event; anything else is ignored
+const EVENTS = new Set(['play_computer', 'pass_and_play', 'local_game_finished', 'puzzle_started', 'puzzle_solved', 'replay', 'share', 'seek']);
+let visitorDay = { day: '', salt: '', seen: new Set() }; // ponytail: in memory, so a restart counts that day's earlier visitors again
+function countView(req, path, url) {
+  if (req.method !== 'GET' || isBot(req) || /prefetch|prerender/.test(req.headers['sec-purpose'] ?? req.headers.purpose ?? '')) return;
+  const day = new Date().toISOString().slice(0, 10), ua = req.headers['user-agent'];
+  if (visitorDay.day !== day) visitorDay = { day, salt: randomBytes(16).toString('hex'), seen: new Set() };
+  const id = createHash('sha256').update(visitorDay.salt + clientIp(req) + ua).digest('base64url').slice(0, 16);
+  if (!visitorDay.seen.has(id)) {
+    visitorDay.seen.add(id);
+    count('visitors', 'all');
+    count('device', /iPad|Tablet/i.test(ua) ? 'tablet' : /Mobi|Android|iPhone/i.test(ua) ? 'mobile' : 'desktop');
+    const country = req.headers['cf-ipcountry']; // set when the site is behind Cloudflare's proxy
+    if (/^[A-Z]{2}$/.test(country ?? '') && country !== 'XX') count('country', country);
+  }
+  count('views', path.replace(/^\/game\/\d+$/, '/game/:id').replace(/^\/u\/.+/, '/u/:player').replace(/^\/puzzle\/.+/, '/puzzle/:day').replace(/^\/g\/.+/, '/g/:link'));
+  // where visitors come from: ?ref= / ?utm_source= on links we place (listings, posts), else the referring site
+  let from = url.searchParams.get('ref') ?? url.searchParams.get('utm_source');
+  if (!from) try { from = new URL(req.headers.referer).hostname.replace(/^www\./, ''); } catch {}
+  if (from && from !== new URL(APP_URL).hostname && from !== req.headers.host?.split(':')[0]) count('source', from.toLowerCase());
+}
 const RESERVED = /^(guest|white|black|stockfish|admin|administrator|moderator|system|server|3dchess)$/i; // names that read like system labels
 const NAME = /^[A-Za-z0-9_]{3,20}$/;
 const GUEST_PREFIX = /^guest_/i; // guest accounts are called Guest_…; nobody else may take a name like that
@@ -294,6 +325,7 @@ async function api(req, res, path) {
       try {
         const { lastInsertRowid } = db.prepare('INSERT INTO users (name, hash, created, email) VALUES (?, ?, ?, ?)').run(name, hash, Date.now(), email);
         const user = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(lastInsertRowid));
+        count('event', 'signup');
         startSession(req, res, user);
         await sendVerification(user, email);
         return json(res, 201, { user: selfUser(user) });
@@ -311,6 +343,10 @@ async function api(req, res, path) {
       startSession(req, res, row);
       return json(res, 200, { user: selfUser(row) });
     }
+    if (path === '/api/event') {
+      if (EVENTS.has(body.name) && !isBot(req) && eventLimit(ip)) count('event', body.name);
+      return res.writeHead(204, { 'Cache-Control': 'no-store' }).end();
+    }
     // "Report a bug": kept for the admin page, deleted after 90 days
     if (path === '/api/report') {
       const message = str(body.message).trim();
@@ -325,6 +361,7 @@ async function api(req, res, path) {
       if (userFromReq(req)) return json(res, 400, { error: 'You are already signed in.' });
       if (!guestLimit(ip)) return json(res, 429, { error: 'Too many guest accounts from your network. Try again later.' });
       const { lastInsertRowid } = db.prepare('INSERT INTO users (name, hash, created, guest) VALUES (?, ?, ?, 1)').run(generateUsername('Guest_'), '', Date.now());
+      count('event', 'guest_account');
       const user = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(lastInsertRowid));
       startSession(req, res, user);
       return json(res, 201, { user: selfUser(user) });
@@ -393,6 +430,7 @@ async function api(req, res, path) {
           return json(res, 409, { error: db.prepare('SELECT 1 FROM users WHERE name = ?').get(name) ? 'That username is taken.' : 'An account already uses that email.' });
         }
         const saved = db.prepare('SELECT * FROM users WHERE id = ?').get(me.id);
+        count('event', 'signup');
         for (const r of rooms.values()) for (const c of COLORS) if (r.seats[c]?.user?.id === me.id) r.seats[c].user.name = name; // live games show the new name
         await sendVerification(saved, email);
         return json(res, 200, { user: selfUser(saved) });
@@ -561,6 +599,7 @@ async function google(req, res, url) {
     const emailFree = gEmail && !db.prepare('SELECT 1 FROM users WHERE email = ? COLLATE NOCASE').get(gEmail);
     const { lastInsertRowid } = db.prepare('INSERT INTO users (name, hash, created, email, email_verified, google_sub) VALUES (?, ?, ?, ?, ?, ?)')
       .run(name, '', Date.now(), emailFree ? gEmail : null, emailFree ? 1 : 0, sub);
+    count('event', 'signup');
     user = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(lastInsertRowid));
   }
   startSession(req, res, user);
@@ -703,6 +742,7 @@ const server = createServer(async (req, res) => {
   const page = isRead && pages.render(path);
   if (page?.redirect) return res.writeHead(301, { Location: page.redirect }).end();
   if (page) {
+    if (page.status === 200) countView(req, path, new URL(req.url, 'http://x'));
     res.setHeader('Cache-Control', 'no-cache');
     if (page.status !== 200 || page.noindex) res.setHeader('X-Robots-Tag', 'noindex');
     return sendBody(req, res, page.status, TYPES['.html'], Buffer.from(page.html), true);
@@ -710,6 +750,7 @@ const server = createServer(async (req, res) => {
   const file = publicFile(path);
   try {
     if (!file || !isRead) throw new Error('not found');
+    if (file === 'index.html') countView(req, path, new URL(req.url, 'http://x')); // the game: / and /g/<link>
     await serveFile(req, res, file, path);
   } catch {
     res.setHeader('X-Robots-Tag', 'noindex');
@@ -996,6 +1037,7 @@ wss.on('connection', (ws, req) => {
           if (rooms.size >= LIMITS.maxRooms) return send(ws, { t: 'error', msg: 'The server is full right now. Try again later.' });
           seeks.delete(m.tc);
           const room = createRoom(m.tc, { listed: true }), flip = Math.random() < 0.5;
+          count('event', 'paired');
           enter(opp, room, flip ? 'w' : 'b');
           enter(ws, room, flip ? 'b' : 'w');
         } else {
@@ -1011,6 +1053,7 @@ wss.on('connection', (ws, req) => {
         // rooms still waiting for a second player, per network: stops one client filling the server with empty rooms
         const waiting = [...rooms.values()].filter(r => r.ip === ws.ip && !(r.seats.w && r.seats.b)).length;
         if (waiting >= LIMITS.roomsPerIp) return send(ws, { t: 'error', msg: 'You have too many games waiting for an opponent. Finish or wait for one first.' });
+        count('event', 'friend_game_created');
         return enter(ws, createRoom(m.tc, { ip: ws.ip }), Math.random() < 0.5 ? 'w' : 'b');
       }
       if (m.t === 'join') {
@@ -1021,6 +1064,7 @@ wss.on('connection', (ws, req) => {
         const owns = c => !r.seats[c].user || r.seats[c].user.id === ws.user?.id;
         const seat = COLORS.find(c => r.seats[c] && owns(c) && ((typeof m.token === 'string' && r.seats[c].token === m.token) || r.seats[c].user));
         const free = ws.user && COLORS.find(c => !r.seats[c]);
+        if (free && r.ip) count('event', 'friend_joined'); // only friend rooms remember the creator's network
         return seat ? enter(ws, r, seat, r.seats[seat].token) : free ? enter(ws, r, free) : enter(ws, r, null); // full: watch
       }
       return;

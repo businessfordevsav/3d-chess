@@ -255,7 +255,7 @@ ${body.replaceAll('<!--ad-->', AD || '')}
       body: `<p class="eyebrow">Legal</p>
 <h1>Privacy policy</h1>
 <p class="muted">Last updated ${UPDATED}</p>
-<p>This policy explains what 3D Chess ("we") collects when you use this site, and why. We collect only what the game needs, there are no analytics, and we don't sell your data.${ADS ? ' The site shows ads from Google AdSense: see <a href="#ads">Advertising</a>.' : ' There are no ads and no tracking.'}</p>
+<p>This policy explains what 3D Chess ("we") collects when you use this site, and why. We collect only what the game needs, we count visits without cookies (see <a href="#stats">Visit statistics</a>), and we don't sell your data.${ADS ? ' The site shows ads from Google AdSense: see <a href="#ads">Advertising</a>.' : ' There are no ads and no tracking.'}</p>
 
 <h2>What we collect</h2>
 <h3>If you play without an account</h3>
@@ -274,6 +274,8 @@ ${body.replaceAll('<!--ad-->', AD || '')}
 <p>Continuing as a guest creates a temporary account with a generated name and no email. It is deleted when you sign out, or after 30 days, unless you save it as a full account.</p>
 <h3>Bug reports</h3>
 <p>If you use "Report a bug", we keep what you write, the page you were on, your browser's name and version, your account name if you're signed in, recent script errors and, if you leave the box ticked, the moves of the game on screen. Reports are read only to fix problems and are deleted after 90 days.</p>
+<h3 id="stats">Visit statistics</h3>
+<p>To see which pages and features are used, we keep daily totals: views per page, how many different visitors came that day, the site that linked to us, the type of device (phone, tablet or computer), the country (as reported by our network provider) and how often actions happen, such as starting a game or solving the puzzle. To count a visitor once per day, your IP address and browser name are combined with a random value that changes every day and is never stored, and only a short hash of that is kept, in memory, until the day ends. No cookie is set, nothing is stored in your browser, and no record about you is kept: only the day's totals.</p>
 <h3>Network addresses</h3>
 <p>We use your IP address to limit abuse (for example, too many sign-ups or connections) and to play games between two accounts on the same network unrated. Addresses are kept in memory for these limits, and with a game room while it is in progress, not in your account.</p>
 
@@ -522,6 +524,9 @@ ${archive.length ? `<h2>Earlier puzzles</h2>
   const gamesPerDay = perDay('games', 'ended'), signupsPerDay = perDay('users', 'created');
   const breakdown = col => db.prepare(`SELECT ${col} AS k, COUNT(*) AS n FROM games GROUP BY k ORDER BY n DESC LIMIT 12`);
   const byTc = breakdown('tc'), byReason = breakdown('reason'), byWinner = breakdown('winner');
+  const statTop = db.prepare('SELECT key AS k, SUM(n) AS n FROM stats WHERE kind = ? AND day >= ? GROUP BY key ORDER BY n DESC LIMIT ?');
+  const statDays = db.prepare(`SELECT day, SUM(CASE WHEN kind = 'visitors' THEN n ELSE 0 END) AS visitors, SUM(CASE WHEN kind = 'views' THEN n ELSE 0 END) AS views
+    FROM stats WHERE day >= ? AND kind IN ('visitors', 'views') GROUP BY day`);
   const reports = db.prepare(`SELECT r.*, u.name FROM reports r LEFT JOIN users u ON u.id = r.user_id ORDER BY r.created DESC LIMIT 50`);
   const newest = db.prepare('SELECT name, created, email_verified, google_sub IS NOT NULL AS google FROM users WHERE guest = 0 ORDER BY created DESC LIMIT 15');
 
@@ -537,12 +542,54 @@ ${archive.length ? `<h2>Earlier puzzles</h2>
     const counted = (title, rows, name) => `<h2>${title}</h2>` + (rows.length
       ? table('<th>' + title.split(' ')[0] + '</th><th class="num">Games</th>', rows.map(r => `<tr><td>${esc(name(r.k))}</td><td class="num">${r.n}</td></tr>`))
       : '<p class="muted">No games yet.</p>');
+    // traffic: the daily totals in the stats table (see countView in server.js)
+    const iso = ms => new Date(ms).toISOString().slice(0, 10), d30 = iso(now - 29 * DAY);
+    const perDay = Object.fromEntries(statDays.all(d30).map(r => [r.day, r]));
+    const days30 = Array.from({ length: 30 }, (_, i) => iso(now - i * DAY));
+    const visitors = n => days30.slice(0, n).reduce((a, d) => a + (perDay[d]?.visitors ?? 0), 0);
+    const views30 = days30.reduce((a, d) => a + (perDay[d]?.views ?? 0), 0), v30 = visitors(30), vPeak = Math.max(1, ...days30.map(d => perDay[d]?.visitors ?? 0));
+    const ev = Object.fromEntries(statTop.all('event', d30, 50).map(r => [r.k, r.n])), e = k => ev[k] ?? 0;
+    const pct = (a, b) => b ? `${Math.round(a / b * 100)}%` : '—';
+    const funnel = [
+      ['Visitors', v30, ''],
+      ['Started a game', e('play_computer') + e('pass_and_play') + e('friend_game_created') + e('seek'), 'computer, pass and play, friend link or quick pairing'],
+      ['Played the computer', e('play_computer'), ''],
+      ['Pass and play', e('pass_and_play'), ''],
+      ['Made a friend link', e('friend_game_created'), `${pct(e('friend_joined'), e('friend_game_created'))} of links were opened by a friend`],
+      ['Searched quick pairing', e('seek'), `${pct(2 * e('paired'), e('seek'))} found an opponent`],
+      ['Finished a game on this device', e('local_game_finished'), ''],
+      ['Finished an online game', c.games30, ''],
+      ['Started the daily puzzle', e('puzzle_started'), `${pct(e('puzzle_solved'), e('puzzle_started'))} solved it`],
+      ['Replayed a game', e('replay'), ''],
+      ['Shared a game', e('share'), ''],
+      ['Became a guest', e('guest_account'), ''],
+      ['Signed up', e('signup'), ''],
+    ];
+    const top = (title, kind, label = k => k, n = 15) => { const rows = statTop.all(kind, d30, n); return `<div><h3>${title}</h3>` + (rows.length
+      ? table(`<th>${title}</th><th class="num">${{ views: 'Views', source: 'Visits' }[kind] ?? 'Visitors'}</th>`, rows.map(r => `<tr><td>${esc(label(r.k))}</td><td class="num">${r.n}</td></tr>`))
+      : '<p class="muted">Nothing yet.</p>') + '</div>'; };
     return {
       title: 'Admin', description: 'Site stats.', noindex: true,
       body: `<p class="eyebrow">Admin</p>
 <h1>Stats</h1>
 <p class="muted">As of ${new Date(now).toISOString().slice(0, 16).replace('T', ' ')} UTC · <a href="/admin">Refresh</a></p>
 <form class="signout" method="post" action="/admin/logout"><button type="submit">Sign out</button></form>
+<h2>Traffic</h2>
+<p class="muted">Counted without cookies; a visitor is counted once a day. Bots are left out.</p>
+<div class="stats">${stat(visitors(1), 'Visitors today')}${stat(visitors(7), 'Visitors, 7 days')}${stat(v30, 'Visitors, 30 days')}${stat(views30, 'Page views, 30 days')}</div>
+<h2>What players do</h2>
+<p class="muted">Last 30 days, with each action per 100 visitors.</p>
+${table('<th>Action</th><th class="num">Count</th><th class="num">Per 100 visitors</th><th class="hide-sm"></th>', funnel.map(([label, n, note]) =>
+  `<tr><td>${label}</td><td class="num">${n}</td><td class="num">${v30 ? Math.round(n / v30 * 100) : '—'}</td><td class="hide-sm muted">${esc(note)}</td></tr>`))}
+<h2>Last 30 days</h2>
+${table('<th>Day (UTC)</th><th class="num">Visitors</th><th></th><th class="num">Views</th>', days30.map(d =>
+  `<tr><td>${d}</td><td class="num">${perDay[d]?.visitors ?? 0}</td><td><span class="bar" style="width:${Math.round((perDay[d]?.visitors ?? 0) / vPeak * 100)}%"></span></td><td class="num">${perDay[d]?.views ?? 0}</td></tr>`))}
+<div class="split">
+${top('Page', 'views')}
+${top('Source', 'source')}
+${top('Device', 'device', k => k[0].toUpperCase() + k.slice(1))}
+${top('Country', 'country', k => { try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(k); } catch { return k; } })}
+</div>
 <h2>Now</h2>
 <div class="stats">${stat(online, 'Connected players')}${stat(rooms, 'Live rooms')}${stat(c.active1, 'Active, last 24 h')}${stat(c.active7, 'Active, last 7 days')}</div>
 <h2>Accounts</h2>
