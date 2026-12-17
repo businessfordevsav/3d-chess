@@ -276,11 +276,13 @@
   .toast.error { border-left-color: var(--danger); }
   .toast.leaving { opacity: 0; transform: translateY(-6px); transition: opacity .3s, transform .3s; }
   @keyframes toast-in { from { opacity: 0; transform: translateY(-8px); } }
-  #loading { position: fixed; z-index: 6; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; color: var(--muted);
-             background: var(--bg); transition: opacity .5s var(--ease); }
+  /* while the 3D loads: a picture of the same opening board, framed like the camera (fitCamera), under the menu */
+  #loading { position: fixed; z-index: 1; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; color: var(--text);
+             transition: opacity .5s var(--ease); }
+  #loading img { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   #loading.done { opacity: 0; pointer-events: none; }
-  #loading .brand-mark { width: 56px; height: 56px; font-size: 30px; }
   #loading .spinner { width: 22px; height: 22px; }
+  #loadingText { background: rgba(10, 10, 12, .7); padding: 6px 12px; border-radius: 999px; }
   #confirmDlg form { display: flex; gap: 8px; justify-content: center; margin-top: 18px; }
   button.danger { background: var(--danger); border-color: var(--danger); color: #fff; font-weight: 600; }
   button.danger:hover:not(:disabled) { background: #e88a84; border-color: #e88a84; }
@@ -590,7 +592,7 @@
   <form method="dialog"><button value="" class="ghost">View board</button><button type="button" id="shareGame" class="ghost" hidden>Share</button><button id="again" value="again" class="primary"></button></form>
 </dialog>
 <div id="toasts" aria-live="polite"></div>
-<div id="loading" role="status"><span class="brand-mark" aria-hidden="true">♞</span><span class="spinner" aria-hidden="true"></span><span id="loadingText">Setting up the board…</span></div>
+<div id="loading" role="status"><picture><source media="(max-aspect-ratio: 78/100)" srcset="/models/chess_set/poster-tall.webp"><img src="/models/chess_set/poster-wide.webp" alt="" fetchpriority="high"></picture><span class="spinner" aria-hidden="true"></span><span id="loadingText">Setting up the board…</span></div>
 <dialog id="confirmDlg">
   <h2 id="confirmTitle"></h2>
   <p id="confirmText"></p>
