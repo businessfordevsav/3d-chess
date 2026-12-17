@@ -560,20 +560,48 @@ function sendBody(req, res, status, type, body, cacheKey) {
   res.writeHead(status, { 'Content-Type': type, 'Content-Length': body.length }).end(req.method === 'HEAD' ? undefined : body);
 }
 
-// /admin has its own login, apart from game accounts: the browser's Basic Auth prompt (HTTPS only in production,
-// so the password never travels in the clear). Off, a plain 404, unless ADMIN_PASSWORD has 12+ characters.
+// /admin has its own login, apart from game accounts: a sign-in form, then a 12-hour cookie that only /admin sees.
+// Off (a plain 404, like any missing page) unless ADMIN_PASSWORD has 12+ characters.
 const ADMIN_USER = process.env.ADMIN_USER || 'admin', ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? '';
-const ADMIN_ON = ADMIN_PASSWORD.length >= 12;
+const ADMIN_ON = ADMIN_PASSWORD.length >= 12, ADMIN_MS = 12 * 36e5, ADMIN_PATHS = new Set(['/admin', '/admin/login', '/admin/logout']);
 if (ADMIN_PASSWORD && !ADMIN_ON) console.warn('warning: ADMIN_PASSWORD needs at least 12 characters; /admin is off');
-const adminLimit = limiter(30, 15 * 6e4); LIMITERS.push(adminLimit); // login attempts (and views) per network: guessing stays hopeless
+const adminLimit = limiter(10, 15 * 6e4); LIMITERS.push(adminLimit); // sign-in attempts per network: guessing stays hopeless
+// ponytail: admin sessions live in memory (sha(token) -> expiry), so a restart or deploy signs the admin out
+const adminSessions = new Map();
 const sameSecret = (a, b) => timingSafeEqual(Buffer.from(sha(a)), Buffer.from(sha(b))); // equal-length digests: no timing leak
-function adminAuth(req) { // 'ok', 'ask' (no or wrong login) or 'slow' (too many tries)
-  const m = /^Basic ([A-Za-z0-9+/=]{1,400})$/.exec(req.headers.authorization ?? '');
-  if (!m) return 'ask';
-  if (!adminLimit(clientIp(req))) return 'slow';
-  const creds = Buffer.from(m[1], 'base64').toString(), i = creds.indexOf(':');
-  const user = sameSecret(creds.slice(0, i), ADMIN_USER), pass = sameSecret(creds.slice(i + 1), ADMIN_PASSWORD); // both always compared
-  return i > 0 && user && pass ? 'ok' : 'ask';
+const adminCookie = (req, value, seconds) => `adm=${value}; HttpOnly; SameSite=Strict; Path=/admin; Max-Age=${seconds}` +
+  (cookieFlags(req).endsWith('Secure') ? '; Secure' : '');
+function isAdmin(req) {
+  const t = cookies(req).adm, key = t && sha(t), exp = key && adminSessions.get(key);
+  if (exp && exp < Date.now()) adminSessions.delete(key);
+  return !!exp && exp > Date.now();
+}
+async function readForm(req) {
+  let body = '';
+  for await (const chunk of req) if ((body += chunk).length > 2000) throw new Error('too big');
+  return new URLSearchParams(body);
+}
+async function adminRoute(req, res, path, isRead) {
+  res.setHeader('X-Robots-Tag', 'noindex');
+  res.setHeader('Cache-Control', 'no-store');
+  const page = (status, html) => sendBody(req, res, status, TYPES['.html'], Buffer.from(html), true);
+  if (path === '/admin' && isRead) return page(200, isAdmin(req) ? pages.admin({ online: wss.clients.size, rooms: rooms.size }) : pages.adminLogin());
+  if (req.method !== 'POST' || path === '/admin') return res.writeHead(405, { Allow: path === '/admin' ? 'GET, HEAD' : 'POST' }).end();
+  if (path === '/admin/logout') {
+    const t = cookies(req).adm;
+    if (t) adminSessions.delete(sha(t));
+    res.setHeader('Set-Cookie', adminCookie(req, '', 0));
+    return res.writeHead(303, { Location: '/admin' }).end();
+  }
+  if (!adminLimit(clientIp(req))) return page(429, pages.adminLogin('Too many attempts. Try again in 15 minutes.'));
+  const form = await readForm(req);
+  const user = sameSecret(form.get('username') ?? '', ADMIN_USER), pass = sameSecret(form.get('password') ?? '', ADMIN_PASSWORD); // both always compared
+  if (!user || !pass) return page(401, pages.adminLogin('Wrong username or password.'));
+  for (const [k, exp] of adminSessions) if (exp < Date.now()) adminSessions.delete(k);
+  const token = randomBytes(32).toString('hex');
+  adminSessions.set(sha(token), Date.now() + ADMIN_MS);
+  res.setHeader('Set-Cookie', adminCookie(req, token, ADMIN_MS / 1000));
+  return res.writeHead(303, { Location: '/admin' }).end();
 }
 
 // --- crawler files ---
@@ -608,15 +636,8 @@ const server = createServer(async (req, res) => {
     .end(`google.com, ${ADS.client.replace('ca-', '')}, DIRECT, f08c47fec0942fa0\n`);
   if (path === '/sitemap.xml') return res.writeHead(200, { 'Content-Type': TYPES['.xml'], 'Cache-Control': 'public, max-age=3600' }).end(sitemapXml());
   const isRead = ['GET', 'HEAD'].includes(req.method);
-  // the owner's stats, behind the admin login (see adminAuth)
-  if (path === '/admin' && isRead && ADMIN_ON) {
-    res.setHeader('X-Robots-Tag', 'noindex');
-    res.setHeader('Cache-Control', 'no-store');
-    const auth = adminAuth(req);
-    if (auth === 'slow') return res.writeHead(429, { 'Content-Type': TYPES['.txt'], 'Retry-After': '900' }).end('Too many attempts. Try again later.\n');
-    if (auth === 'ask') return res.writeHead(401, { 'Content-Type': TYPES['.txt'], 'WWW-Authenticate': 'Basic realm="3D Chess admin", charset="UTF-8"' }).end('Admin login required.\n');
-    return sendBody(req, res, 200, TYPES['.html'], Buffer.from(pages.admin({ online: wss.clients.size, rooms: rooms.size })), true);
-  }
+  // the owner's stats, behind their own sign-in (see adminRoute)
+  if (ADMIN_ON && ADMIN_PATHS.has(path)) return adminRoute(req, res, path, isRead).catch(() => res.writeHead(400).end());
   const page = isRead && pages.render(path);
   if (page?.redirect) return res.writeHead(301, { Location: page.redirect }).end();
   if (page) {

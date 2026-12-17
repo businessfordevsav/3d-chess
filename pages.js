@@ -380,7 +380,8 @@ ${games.map(g => {
       title: 'Admin', description: 'Site stats.', noindex: true,
       body: `<p class="eyebrow">Admin</p>
 <h1>Stats</h1>
-<p class="muted">As of ${new Date(now).toISOString().slice(0, 16).replace('T', ' ')} UTC</p>
+<p class="muted">As of ${new Date(now).toISOString().slice(0, 16).replace('T', ' ')} UTC · <a href="/admin">Refresh</a></p>
+<form class="signout" method="post" action="/admin/logout"><button type="submit">Sign out</button></form>
 <h2>Now</h2>
 <div class="stats">${stat(online, 'Connected players')}${stat(rooms, 'Live rooms')}${stat(c.active1, 'Active, last 24 h')}${stat(c.active7, 'Active, last 7 days')}</div>
 <h2>Accounts</h2>
@@ -398,6 +399,20 @@ ${table('<th>Player</th><th class="hide-sm">Sign-in</th><th class="num">Joined</
   `<tr><td>${playerLink(u.name)}</td><td class="hide-sm muted">${[u.email_verified && 'verified email', u.google && 'Google'].filter(Boolean).join(', ') || '—'}</td><td class="num muted">${day(u.created)}</td></tr>`))}`,
     };
   }
+
+  const adminLogin = error => ({
+    title: 'Admin sign in', description: 'Sign in to the 3D Chess admin.', noindex: true,
+    body: `<div class="card login">
+<p class="eyebrow">Admin</p>
+<h1>Sign in</h1>
+<p class="muted">Site stats for the owner. This isn't your game account.</p>
+${error ? `<p class="form-error" role="alert">${esc(error)}</p>\n` : ''}<form method="post" action="/admin/login">
+<label>Username<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="100" required autofocus></label>
+<label>Password<input name="password" type="password" autocomplete="current-password" maxlength="200" required></label>
+<button class="cta" type="submit">Sign in</button>
+</form>
+</div>`,
+  });
 
   const notFound = { title: 'Page not found', description: 'This page does not exist.', noindex: true,
     body: '<p class="eyebrow">404</p>\n<h1>Page not found</h1>\n<p class="lede">That page doesn\'t exist, or the player has deleted their account.</p>\n<a class="cta" href="/">Back to the game</a>' };
@@ -417,6 +432,7 @@ ${table('<th>Player</th><th class="hide-sm">Sign-in</th><th class="num">Joined</
     },
     notFound: path => layout({ path, ...notFound }),
     admin: live => layout({ path: '/admin', ...admin(live) }),
+    adminLogin: error => layout({ path: '/admin', ...adminLogin(error) }),
     // for sitemap.xml: the pages and every registered player with a rated game, as [path, lastmod ms or null]
     sitemap: () => [['/', null], ['/leaderboard', null], ...Object.keys(STATIC).map(p => [p, null]),
       ...profiled.all().map(r => [`/u/${r.name}`, r.last])],

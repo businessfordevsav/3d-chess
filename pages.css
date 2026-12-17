@@ -91,3 +91,17 @@ footer span { margin-left: auto; }
 .ad ins { display: block; min-height: 100px; }
 .ad:has(ins[data-ad-status="unfilled"]) { display: none; }
 .bar { display: inline-block; height: 8px; min-width: 2px; background: var(--gold); border-radius: 4px; vertical-align: middle; }
+.login { max-width: 400px; margin: 48px auto; padding: 26px 28px 30px; }
+.login h1 { font-size: 40px; }
+.login form { display: flex; flex-direction: column; gap: 16px; margin-top: 18px; }
+.login label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+.login input { font: 400 16px var(--sans); color: var(--text); background: var(--raised); border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm); padding: 11px 13px; }
+.login input:focus { outline: 2px solid var(--gold); outline-offset: 1px; }
+.login .cta { margin-top: 4px; border: 0; cursor: pointer; font: 600 15px var(--sans); }
+.form-error { color: var(--danger); background: rgba(224, 113, 106, .1); border: 1px solid rgba(224, 113, 106, .3);
+  border-radius: var(--radius-sm); padding: 9px 13px; margin: 14px 0 0; font-size: 14px; }
+.signout { margin: 6px 0 0; }
+.signout button { background: none; border: 1px solid var(--line-strong); color: var(--muted); border-radius: var(--radius-sm);
+  padding: 7px 14px; font: 500 13px var(--sans); cursor: pointer; }
+.signout button:hover { color: var(--text); border-color: var(--gold); }
