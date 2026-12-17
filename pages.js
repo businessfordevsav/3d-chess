@@ -1,3 +1,4 @@
+import { Chess } from 'chess.js';
 import { ARTICLES } from './learn.js';
 
 // The pages beside the game: learn articles, how to play, about, privacy, terms, the leaderboard and public player profiles.
@@ -6,8 +7,23 @@ import { ARTICLES } from './learn.js';
 const UPDATED = '24 October 2026'; // privacy and terms: change when their text changes
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const day = ms => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-const NAV = [['/learn', 'Learn'], ['/leaderboard', 'Leaderboard'], ['/how-to-play', 'How to play'], ['/about', 'About']];
-const FOOT = [...NAV, ['/privacy', 'Privacy'], ['/terms', 'Terms']];
+const NAV = [['/puzzle', 'Daily puzzle'], ['/learn', 'Learn'], ['/leaderboard', 'Leaderboard'], ['/how-to-play', 'How to play'], ['/about', 'About']];
+const FOOT = [...NAV, ['/play-chess-against-computer', 'Play the computer'], ['/play-chess-with-friends', 'Play a friend'], ['/privacy', 'Privacy'], ['/terms', 'Terms']];
+const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
+// a position as a plain SVG board (no scripts, so the strict CSP holds), White at the bottom unless flipped
+export function boardSvg(fen, { flip = false, label = 'Chess position' } = {}) {
+  const rows = new Chess(fen).board(), sq = [];
+  for (let r = 0; r < 8; r++) for (let f = 0; f < 8; f++) {
+    const x = (flip ? 7 - f : f) * 10, y = (flip ? 7 - r : r) * 10, p = rows[r][f];
+    sq.push(`<rect x="${x}" y="${y}" width="10" height="10" fill="${(r + f) % 2 ? '#a7835a' : '#ead9b8'}"/>`);
+    if (p) sq.push(`<text x="${x + 5}" y="${y + 8.4}" class="${p.color === 'w' ? 'pw' : 'pb'}">${GLYPH[p.type]}&#xFE0E;</text>`);
+  }
+  return `<svg class="board" viewBox="0 0 80 80" role="img" aria-label="${esc(label)}">${sq.join('')}</svg>`;
+}
+// full moves in a PGN, counted from its move numbers (cheap enough for the sitemap)
+const fullMoves = pgn => (pgn.replace(/^\[.*\]$/gm, '').match(/\d+\.(?!\.)/g) ?? []).length;
+const TC_NAME = tc => tc === 'none' ? 'No clock' : `${({ '1+0': 'Bullet', '3+2': 'Blitz', '5+3': 'Blitz', '10+0': 'Rapid', '15+10': 'Rapid' })[tc] ?? 'Game'} ${tc}`;
+const HOW = { checkmate: 'by checkmate', resignation: 'by resignation', timeout: 'on time' };
 
 export function sitePages(db, APP_URL, CONTACT_EMAIL, ADS) {
   // ads go where a page body says <!--ad-->: only on content pages (not legal or error pages), never in the game
@@ -126,6 +142,76 @@ ${body.replaceAll('<!--ad-->', AD || '')}
 <p>See where you stand on the <a href="/leaderboard">leaderboard</a>.</p>
 <!--ad-->
 <a class="cta" href="/">Play now</a>`,
+    },
+    // landing pages for the two most-searched ways to play; their buttons go straight into that kind of game
+    '/play-chess-against-computer': {
+      title: 'Play Chess Against the Computer: Free, Online, in 3D',
+      description: 'Play chess against the computer for free in your browser: Stockfish at four levels from beginner to full strength, on a realistic 3D board. No download, no sign-up.',
+      body: `<p class="eyebrow">Play the computer</p>
+<h1>Play chess against the computer</h1>
+<p class="lede">Free, in your browser, on a realistic 3D board. Pick a level and make your first move. No download and no account needed.</p>
+<a class="cta" href="/?play=computer">Play the computer now</a>
+
+<h2>Four levels, one engine</h2>
+<p>The computer is <b>Stockfish</b>, one of the strongest chess engines in the world, running right in your browser. You choose how hard it tries:</p>
+<div class="grid">
+  <div class="card"><h3>Easy</h3><p>Plays quickly and makes real mistakes. Right for beginners and for learning how the pieces work together.</p></div>
+  <div class="card"><h3>Medium</h3><p>Punishes loose pieces and simple blunders. A good test once you know the basic tactics.</p></div>
+  <div class="card"><h3>Hard</h3><p>Thinks for longer and rarely gives anything away. Club players will have to work for a draw.</p></div>
+  <div class="card"><h3>Max</h3><p>Full strength. Stronger than any human player: try to survive, or study how it wins.</p></div>
+</div>
+<p>You can play White or Black, take back moves, and switch level at any time from the panel beside the board. Your game is saved in the browser, so you can close the tab and carry on later.</p>
+<!--ad-->
+<h2>How to beat the computer</h2>
+<ul>
+  <li><b>Start on Easy and move up</b> when you win two games in a row. Beating a level you find hard teaches more than losing quickly at Max.</li>
+  <li><b>Check every capture and check before you move.</b> Engines never miss a hanging piece, so most games are lost to one-move blunders. Our guide to <a href="/learn/common-mistakes">common mistakes</a> has a routine for it.</li>
+  <li><b>Play solid openings.</b> Develop your knights and bishops, castle early and fight for the centre. See <a href="/learn/opening-principles">opening principles</a>.</li>
+  <li><b>Trade into endgames you know.</b> Lower levels misplay simple endgames: learn the <a href="/learn/basic-checkmates">basic checkmates</a> and <a href="/learn/pawn-endgames">pawn endgames</a>.</li>
+  <li><b>Use the take-back button to learn,</b> not to win: when a move loses, go back and find out what the computer saw.</li>
+</ul>
+
+<h2>Questions</h2>
+<h3>Is it free?</h3>
+<p>Yes. Playing the computer is free and unlimited, and it works without an account.</p>
+<h3>Does it work on my phone?</h3>
+<p>Yes. It runs in any modern browser on phones, tablets and computers. Drag to turn the board and pinch to zoom.</p>
+<h3>Can I play a person instead?</h3>
+<p>Yes: <a href="/play-chess-with-friends">send a friend a link</a>, or get paired with a random opponent from the menu, with clocks and ratings.</p>
+<a class="cta" href="/?play=computer">Play the computer now</a>`,
+    },
+    '/play-chess-with-friends': {
+      title: 'Play Chess with Friends Online: Just Send a Link',
+      description: 'Play chess online with a friend for free: make a game, send the link, and play on a realistic 3D board. No sign-up needed. Clocks, chat, rematches and spectators.',
+      body: `<p class="eyebrow">Play a friend</p>
+<h1>Play chess with a friend online</h1>
+<p class="lede">Make a game, send the link, and you're playing. No sign-up, no download: your friend just opens the link in their browser.</p>
+<a class="cta" href="/?play=friend">Create a game link</a>
+
+<h2>How it works</h2>
+<ol>
+  <li><b>Choose a clock</b>: bullet (1+0), blitz (3+2 or 5+3), rapid (10+0 or 15+10), or no clock at all.</li>
+  <li><b>Send the link</b> by WhatsApp, Discord, text or email. Colours are drawn at random.</li>
+  <li><b>Play.</b> The game starts as soon as your friend opens it. Anyone else with the link can watch.</li>
+</ol>
+<p>When the game ends, press <b>Rematch</b> to play again with colours swapped. Every finished game gets its own page, so you can share the result and replay it move by move.</p>
+<!--ad-->
+<h2>Made for playing together</h2>
+<div class="grid">
+  <div class="card"><h3>Chat</h3><p>Talk during the game in the side panel.</p></div>
+  <div class="card"><h3>Fair clocks</h3><p>The server runs the clocks and checks every move, so a slow connection can't cheat anyone.</p></div>
+  <div class="card"><h3>Reconnects</h3><p>Lost your connection? Open the same link and you're back in your seat.</p></div>
+  <div class="card"><h3>Spectators</h3><p>Share the link with friends who want to watch.</p></div>
+</div>
+
+<h2>Questions</h2>
+<h3>Does my friend need an account?</h3>
+<p>No. Anyone who opens the link can play as a guest. Sign in if you'd like a rating and a game history; games with a guest are casual, not rated.</p>
+<h3>How long does the link work?</h3>
+<p>Until the game is over and everyone has left. A game nobody joins expires after about ten minutes without activity, so make a new one if that happens.</p>
+<h3>No friend around?</h3>
+<p>Get paired with a random opponent from the menu, or <a href="/play-chess-against-computer">play the computer</a>.</p>
+<a class="cta" href="/?play=friend">Create a game link</a>`,
     },
     '/about': {
       title: 'About 3D Chess',
@@ -288,7 +374,7 @@ ${a.body}
   const record = db.prepare(`SELECT COUNT(*) AS played,
       SUM((white = :id AND winner = 'w') OR (black = :id AND winner = 'b')) AS won,
       SUM(winner IS NULL) AS drawn FROM games WHERE rated = 1 AND (white = :id OR black = :id)`);
-  const recent = db.prepare(`SELECT g.tc, g.winner, g.reason, g.rated, g.ended, g.white_change, g.black_change,
+  const recent = db.prepare(`SELECT g.id, g.tc, g.winner, g.reason, g.rated, g.ended, g.white_change, g.black_change,
       wu.name AS white, bu.name AS black FROM games g LEFT JOIN users wu ON wu.id = g.white LEFT JOIN users bu ON bu.id = g.black
     WHERE g.white = ? OR g.black = ? ORDER BY g.ended DESC LIMIT 30`);
   const profiled = db.prepare(`SELECT u.name, MAX(g.ended) AS last FROM users u JOIN games g ON g.rated = 1 AND (g.white = u.id OR g.black = u.id)
@@ -336,7 +422,7 @@ ${games.length ? `<div class="scroll"><table class="table">
 ${games.map(g => {
     const mine = g.white === u.name ? 'w' : 'b', outcome = !g.winner ? 'draw' : g.winner === mine ? 'win' : 'loss';
     const change = g[mine === 'w' ? 'white_change' : 'black_change'];
-    return `<tr><td class="${outcome}">${outcome[0].toUpperCase() + outcome.slice(1)}</td><td>${playerLink(mine === 'w' ? g.black : g.white)}</td>` +
+    return `<tr><td class="${outcome}"><a href="/game/${g.id}">${outcome[0].toUpperCase() + outcome.slice(1)}</a></td><td>${playerLink(mine === 'w' ? g.black : g.white)}</td>` +
       `<td class="hide-sm muted">${g.tc === 'none' ? 'No clock' : esc(g.tc)} · ${esc(g.reason)}</td>` +
       `<td class="num">${g.rated ? (change >= 0 ? '+' : '') + change : '<span class="muted">unrated</span>'}</td><td class="num hide-sm muted">${day(g.ended)}</td></tr>`;
   }).join('\n')}
@@ -345,6 +431,74 @@ ${games.map(g => {
 <a class="cta" href="/">Play now</a>`,
     };
   }
+
+  // --- /game/<id>: a finished game, to share and replay. Indexed when it's a real contest: rated and 10+ moves.
+  const gameRow = db.prepare(`SELECT g.*, wu.name AS wname, wu.guest AS wguest, bu.name AS bname, bu.guest AS bguest
+    FROM games g LEFT JOIN users wu ON wu.id = g.white LEFT JOIN users bu ON bu.id = g.black WHERE g.id = ?`);
+  const sharedGames = db.prepare('SELECT id, ended, pgn FROM games WHERE rated = 1 ORDER BY ended DESC LIMIT 5000');
+  function gamePage(g) {
+    const chess = new Chess();
+    chess.loadPgn(g.pgn);
+    const moves = chess.history(), n = Math.ceil(moves.length / 2);
+    const name = c => (c === 'w' ? g.wname : g.bname) ?? 'Anonymous';
+    const who = c => (c === 'w' ? g.wname : g.bname) && !(c === 'w' ? g.wguest : g.bguest) ? playerLink(name(c)) : esc(name(c));
+    const outcome = g.winner ? `${g.winner === 'w' ? 'White' : 'Black'} won ${HOW[g.reason] ?? `by ${g.reason}`}` : `Draw by ${g.reason}`;
+    const summary = `${outcome} in ${n} move${n === 1 ? '' : 's'}`;
+    const change = c => g[c === 'w' ? 'white_change' : 'black_change'];
+    const side = c => `<div class="stat"><b>${who(c)}</b><span>${c === 'w' ? 'White' : 'Black'}${g.rated ? ` · rating ${change(c) >= 0 ? '+' : ''}${change(c)}` : ''}</span></div>`;
+    return {
+      title: `${name('w')} vs ${name('b')}: ${summary}`,
+      description: `${name('w')} (White) vs ${name('b')} (Black), ${TC_NAME(g.tc).toLowerCase()} on 3D Chess, ${day(g.ended)}. ${summary}. Replay every move in 3D.`,
+      noindex: !(g.rated && n >= 10),
+      body: `<p class="eyebrow">${g.rated ? 'Rated' : 'Casual'} game · ${esc(TC_NAME(g.tc))} · ${day(g.ended)}</p>
+<h1>${esc(name('w'))} vs ${esc(name('b'))}</h1>
+<p class="lede">${esc(summary)}.</p>
+<div class="stats">${side('w')}${side('b')}</div>
+<div class="game">
+${boardSvg(chess.fen(), { label: `Final position: ${summary}` })}
+<ol class="moves">${Array.from({ length: n }, (_, i) => `<li><span>${esc(moves[2 * i])}</span><span>${esc(moves[2 * i + 1] ?? '')}</span></li>`).join('')}</ol>
+</div>
+<p><a class="cta" href="/?game=${g.id}">Replay in 3D</a> <a class="cta ghost" href="/">Play a game</a></p>
+<details class="card"><summary>PGN</summary><pre>${esc(g.pgn)}</pre></details>
+<!--ad-->`,
+    };
+  }
+
+  // --- /puzzle: today's puzzle, /puzzle/<day>: the archive. The page shows it; "Solve it in 3D" plays it in the game.
+  const puzzleOn = db.prepare('SELECT * FROM puzzles WHERE day = ?'), latestPuzzle = db.prepare('SELECT * FROM puzzles ORDER BY day DESC LIMIT 1');
+  const puzzleDays = db.prepare('SELECT day, rating, themes FROM puzzles ORDER BY day DESC LIMIT ?');
+  const theme = t => t.replace(/([a-z])([A-Z0-9])/g, '$1 $2').toLowerCase(); // mateIn3 -> mate in 3
+  const longDay = d => new Date(d + 'T12:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  function puzzlePage(p, today) {
+    const chess = new Chess(p.fen), side = chess.turn() === 'w' ? 'White' : 'Black';
+    const sans = JSON.parse(p.solution).map(m => chess.move({ from: m.slice(0, 2), to: m.slice(2, 4), promotion: m[4] }).san);
+    const themes = (p.themes ?? '').split(' ').filter(t => t && !['short', 'long', 'veryLong', 'oneMove', 'master', 'masterVsMaster'].includes(t)).map(theme);
+    const mate = themes.find(t => t.startsWith('mate in'));
+    const task = mate ? `${side} to move and ${mate}` : `${side} to move and win`;
+    const archive = puzzleDays.all(31).filter(d => d.day !== p.day).slice(0, 30);
+    return {
+      title: today ? `Daily Chess Puzzle: ${task}` : `Chess Puzzle, ${day(Date.parse(p.day))}: ${task}`,
+      description: `${task}. A new chess puzzle every day${p.rating ? `, this one rated ${p.rating}` : ''}${themes.length ? ` (${themes.slice(0, 3).join(', ')})` : ''}. Solve it on a 3D board, free.`,
+      body: `<p class="eyebrow">${today ? 'Daily puzzle' : '<a href="/puzzle">Daily puzzle</a>'} · ${longDay(p.day)}</p>
+<h1>${esc(task)}</h1>
+<p class="lede">${p.rating ? `Rated ${p.rating}. ` : ''}${themes.length ? `Themes: ${esc(themes.join(', '))}.` : ''}</p>
+<div class="game">
+${boardSvg(p.fen, { flip: side === 'Black', label: `Puzzle position, ${side} to move` })}
+<div>
+<p>Find the best move for ${side}, then keep finding the best moves until the puzzle is solved. The board is shown from ${side}'s side.</p>
+<p><a class="cta" href="/?puzzle=${p.day}">Solve it in 3D</a></p>
+<details class="card"><summary>Show the solution</summary><p>${sans.map((m, i) => i % 2 ? `<span class="muted">${esc(m)}</span>` : `<b>${esc(m)}</b>`).join(' ')}</p>
+<p class="muted">Bold moves are yours, the others are the replies.</p></details>
+</div>
+</div>
+<p class="muted">Puzzles come from the <a href="https://database.lichess.org/#puzzles" rel="noopener">Lichess puzzle database</a> (CC0). A new one arrives every day.</p>
+<!--ad-->
+${archive.length ? `<h2>Earlier puzzles</h2>
+<ul>${archive.map(d => `<li><a href="/puzzle/${d.day}">${longDay(d.day)}</a>${d.rating ? ` <span class="muted">· rated ${d.rating}</span>` : ''}</li>`).join('')}</ul>` : ''}`,
+    };
+  }
+  const noPuzzle = { title: 'Daily Chess Puzzle', description: 'A new chess puzzle every day, to solve on a 3D board.', noindex: true,
+    body: '<p class="eyebrow">Daily puzzle</p>\n<h1>Daily chess puzzle</h1>\n<p class="lede">Today\'s puzzle is on its way. Check back in a few minutes.</p>\n<a class="cta" href="/">Play a game meanwhile</a>' };
 
   // --- /admin: the owner's dashboard (server.js checks the admin login before rendering it) ---
   // ponytail: full scans of users/games on each view; add an index on games(ended) if it ever gets slow
@@ -380,7 +534,8 @@ ${games.map(g => {
       title: 'Admin', description: 'Site stats.', noindex: true,
       body: `<p class="eyebrow">Admin</p>
 <h1>Stats</h1>
-<p class="muted">As of ${new Date(now).toISOString().slice(0, 16).replace('T', ' ')} UTC</p>
+<p class="muted">As of ${new Date(now).toISOString().slice(0, 16).replace('T', ' ')} UTC · <a href="/admin">Refresh</a></p>
+<form class="signout" method="post" action="/admin/logout"><button type="submit">Sign out</button></form>
 <h2>Now</h2>
 <div class="stats">${stat(online, 'Connected players')}${stat(rooms, 'Live rooms')}${stat(c.active1, 'Active, last 24 h')}${stat(c.active7, 'Active, last 7 days')}</div>
 <h2>Accounts</h2>
@@ -399,6 +554,20 @@ ${table('<th>Player</th><th class="hide-sm">Sign-in</th><th class="num">Joined</
     };
   }
 
+  const adminLogin = error => ({
+    title: 'Admin sign in', description: 'Sign in to the 3D Chess admin.', noindex: true,
+    body: `<div class="card login">
+<p class="eyebrow">Admin</p>
+<h1>Sign in</h1>
+<p class="muted">Site stats for the owner. This isn't your game account.</p>
+${error ? `<p class="form-error" role="alert">${esc(error)}</p>\n` : ''}<form method="post" action="/admin/login">
+<label>Username<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="100" required autofocus></label>
+<label>Password<input name="password" type="password" autocomplete="current-password" maxlength="200" required></label>
+<button class="cta" type="submit">Sign in</button>
+</form>
+</div>`,
+  });
+
   const notFound = { title: 'Page not found', description: 'This page does not exist.', noindex: true,
     body: '<p class="eyebrow">404</p>\n<h1>Page not found</h1>\n<p class="lede">That page doesn\'t exist, or the player has deleted their account.</p>\n<a class="cta" href="/">Back to the game</a>' };
 
@@ -407,6 +576,24 @@ ${table('<th>Player</th><th class="hide-sm">Sign-in</th><th class="num">Joined</
     render(path) {
       if (STATIC[path]) return { status: 200, html: layout({ path, ...STATIC[path] }) };
       if (path === '/leaderboard') return { status: 200, html: layout({ path, ...leaderboard() }) };
+      if (path === '/puzzle') {
+        const p = latestPuzzle.get();
+        return { status: 200, noindex: !p, html: layout({ path, ...(p ? puzzlePage(p, true) : noPuzzle) }) };
+      }
+      const pm = path.match(/^\/puzzle\/(\d{4}-\d{2}-\d{2})$/);
+      if (pm) {
+        const p = puzzleOn.get(pm[1]);
+        if (!p) return { status: 404, html: layout({ path, ...notFound }) };
+        if (p.day === latestPuzzle.get().day) return { redirect: '/puzzle' }; // today's lives at /puzzle until tomorrow
+        return { status: 200, html: layout({ path, ...puzzlePage(p, false) }) };
+      }
+      const gm = path.match(/^\/game\/(\d{1,12})$/);
+      if (gm) {
+        const g = gameRow.get(Number(gm[1]));
+        if (!g) return { status: 404, html: layout({ path, ...notFound }) };
+        const pg = gamePage(g);
+        return { status: 200, noindex: pg.noindex, html: layout({ path, ...pg }) };
+      }
       const m = path.match(/^\/u\/([A-Za-z0-9_]{1,40})$/);
       if (!m) return null;
       const u = player.get(m[1]);
@@ -417,8 +604,10 @@ ${table('<th>Player</th><th class="hide-sm">Sign-in</th><th class="num">Joined</
     },
     notFound: path => layout({ path, ...notFound }),
     admin: live => layout({ path: '/admin', ...admin(live) }),
+    adminLogin: error => layout({ path: '/admin', ...adminLogin(error) }),
     // for sitemap.xml: the pages and every registered player with a rated game, as [path, lastmod ms or null]
-    sitemap: () => [['/', null], ['/leaderboard', null], ...Object.keys(STATIC).map(p => [p, null]),
-      ...profiled.all().map(r => [`/u/${r.name}`, r.last])],
+    sitemap: () => [['/', null], ['/leaderboard', null], ...puzzleDays.all(1000).map((p, i) => [i ? `/puzzle/${p.day}` : '/puzzle', Date.parse(p.day)]), ...Object.keys(STATIC).map(p => [p, null]),
+      ...profiled.all().map(r => [`/u/${r.name}`, r.last]),
+      ...sharedGames.all().filter(g => fullMoves(g.pgn) >= 10).map(g => [`/game/${g.id}`, g.ended])],
   };
 }

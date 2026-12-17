@@ -51,7 +51,31 @@ addColumn('users', 'guest', 'INTEGER NOT NULL DEFAULT 0'); // a temporary guest 
 addColumn('sessions', 'ua', 'TEXT');
 addColumn('sessions', 'last_seen', 'INTEGER');
 db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email COLLATE NOCASE);
-  CREATE UNIQUE INDEX IF NOT EXISTS users_google ON users(google_sub);`);
+  CREATE UNIQUE INDEX IF NOT EXISTS users_google ON users(google_sub);
+  CREATE TABLE IF NOT EXISTS puzzles (day TEXT PRIMARY KEY, id TEXT NOT NULL, fen TEXT NOT NULL, solution TEXT NOT NULL, rating INTEGER, themes TEXT);`);
+
+// --- the daily puzzle: Lichess's puzzle of the day (CC0), fetched once a day and kept, so /puzzle/<day> grows an archive ---
+const PUZZLE_URL = process.env.PUZZLE_URL ?? 'https://lichess.org/api/puzzle/daily'; // empty: no fetching (tests, offline)
+const UCI = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
+// outside data: kept only if every solution move is legal from its position
+function validPuzzle(p) {
+  try {
+    const g = new Chess(p.fen);
+    return Array.isArray(p.solution) && p.solution.length > 0 && p.solution.length <= 30 && p.solution.every(m => UCI.test(m) && g.move({ from: m.slice(0, 2), to: m.slice(2, 4), promotion: m[4] }));
+  } catch { return false; }
+}
+async function fetchPuzzle() {
+  const day = new Date().toISOString().slice(0, 10);
+  if (!PUZZLE_URL || db.prepare('SELECT 1 FROM puzzles WHERE day = ?').get(day)) return;
+  const r = await fetch(PUZZLE_URL, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(10000) });
+  const p = r.ok && (await r.json()).puzzle;
+  if (!p || !validPuzzle(p)) throw new Error('daily puzzle: unexpected answer');
+  db.prepare('INSERT OR IGNORE INTO puzzles VALUES (?, ?, ?, ?, ?, ?)').run(day, String(p.id).slice(0, 20), p.fen, JSON.stringify(p.solution),
+    Number.isInteger(p.rating) ? p.rating : null, (Array.isArray(p.themes) ? p.themes : []).filter(t => /^[A-Za-z0-9]{1,30}$/.test(t)).join(' '));
+}
+const getPuzzle = () => fetchPuzzle().catch(e => console.warn(String(e.message ?? e)));
+getPuzzle();
+setInterval(getPuzzle, 36e5).unref(); // hourly: a new day's puzzle soon after midnight UTC, and a retry if Lichess was down
 
 // what other players and the page see: a rounded rating, flagged "?" while it is still uncertain (never the email)
 const publicUser = u => u && { id: u.id, name: u.name, rating: Math.round(u.rating), provisional: u.rd > 110, guest: !!u.guest };
@@ -417,6 +441,12 @@ async function api(req, res, path) {
         WHERE g.white = ? OR g.black = ? ORDER BY g.ended DESC LIMIT 30`).all(u.id, u.id);
       return json(res, 200, { ...publicUser(u), created: u.created, games });
     }
+    const puzzle = path.match(/^\/api\/puzzles\/(\d{4}-\d{2}-\d{2}|latest)$/);
+    if (puzzle) {
+      const p = db.prepare(`SELECT day, fen, solution, rating, themes FROM puzzles ${puzzle[1] === 'latest' ? 'ORDER BY day DESC LIMIT 1' : 'WHERE day = ?'}`)
+        .get(...(puzzle[1] === 'latest' ? [] : [puzzle[1]]));
+      return p ? json(res, 200, { ...p, solution: JSON.parse(p.solution) }) : json(res, 404, { error: 'No puzzle for that day.' });
+    }
     const game = path.match(/^\/api\/games\/(\d+)$/);
     if (game) {
       const g = db.prepare('SELECT id, pgn FROM games WHERE id = ?').get(Number(game[1]));
@@ -560,20 +590,48 @@ function sendBody(req, res, status, type, body, cacheKey) {
   res.writeHead(status, { 'Content-Type': type, 'Content-Length': body.length }).end(req.method === 'HEAD' ? undefined : body);
 }
 
-// /admin has its own login, apart from game accounts: the browser's Basic Auth prompt (HTTPS only in production,
-// so the password never travels in the clear). Off, a plain 404, unless ADMIN_PASSWORD has 12+ characters.
+// /admin has its own login, apart from game accounts: a sign-in form, then a 12-hour cookie that only /admin sees.
+// Off (a plain 404, like any missing page) unless ADMIN_PASSWORD has 12+ characters.
 const ADMIN_USER = process.env.ADMIN_USER || 'admin', ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? '';
-const ADMIN_ON = ADMIN_PASSWORD.length >= 12;
+const ADMIN_ON = ADMIN_PASSWORD.length >= 12, ADMIN_MS = 12 * 36e5, ADMIN_PATHS = new Set(['/admin', '/admin/login', '/admin/logout']);
 if (ADMIN_PASSWORD && !ADMIN_ON) console.warn('warning: ADMIN_PASSWORD needs at least 12 characters; /admin is off');
-const adminLimit = limiter(30, 15 * 6e4); LIMITERS.push(adminLimit); // login attempts (and views) per network: guessing stays hopeless
+const adminLimit = limiter(10, 15 * 6e4); LIMITERS.push(adminLimit); // sign-in attempts per network: guessing stays hopeless
+// ponytail: admin sessions live in memory (sha(token) -> expiry), so a restart or deploy signs the admin out
+const adminSessions = new Map();
 const sameSecret = (a, b) => timingSafeEqual(Buffer.from(sha(a)), Buffer.from(sha(b))); // equal-length digests: no timing leak
-function adminAuth(req) { // 'ok', 'ask' (no or wrong login) or 'slow' (too many tries)
-  const m = /^Basic ([A-Za-z0-9+/=]{1,400})$/.exec(req.headers.authorization ?? '');
-  if (!m) return 'ask';
-  if (!adminLimit(clientIp(req))) return 'slow';
-  const creds = Buffer.from(m[1], 'base64').toString(), i = creds.indexOf(':');
-  const user = sameSecret(creds.slice(0, i), ADMIN_USER), pass = sameSecret(creds.slice(i + 1), ADMIN_PASSWORD); // both always compared
-  return i > 0 && user && pass ? 'ok' : 'ask';
+const adminCookie = (req, value, seconds) => `adm=${value}; HttpOnly; SameSite=Strict; Path=/admin; Max-Age=${seconds}` +
+  (cookieFlags(req).endsWith('Secure') ? '; Secure' : '');
+function isAdmin(req) {
+  const t = cookies(req).adm, key = t && sha(t), exp = key && adminSessions.get(key);
+  if (exp && exp < Date.now()) adminSessions.delete(key);
+  return !!exp && exp > Date.now();
+}
+async function readForm(req) {
+  let body = '';
+  for await (const chunk of req) if ((body += chunk).length > 2000) throw new Error('too big');
+  return new URLSearchParams(body);
+}
+async function adminRoute(req, res, path, isRead) {
+  res.setHeader('X-Robots-Tag', 'noindex');
+  res.setHeader('Cache-Control', 'no-store');
+  const page = (status, html) => sendBody(req, res, status, TYPES['.html'], Buffer.from(html), true);
+  if (path === '/admin' && isRead) return page(200, isAdmin(req) ? pages.admin({ online: wss.clients.size, rooms: rooms.size }) : pages.adminLogin());
+  if (req.method !== 'POST' || path === '/admin') return res.writeHead(405, { Allow: path === '/admin' ? 'GET, HEAD' : 'POST' }).end();
+  if (path === '/admin/logout') {
+    const t = cookies(req).adm;
+    if (t) adminSessions.delete(sha(t));
+    res.setHeader('Set-Cookie', adminCookie(req, '', 0));
+    return res.writeHead(303, { Location: '/admin' }).end();
+  }
+  if (!adminLimit(clientIp(req))) return page(429, pages.adminLogin('Too many attempts. Try again in 15 minutes.'));
+  const form = await readForm(req);
+  const user = sameSecret(form.get('username') ?? '', ADMIN_USER), pass = sameSecret(form.get('password') ?? '', ADMIN_PASSWORD); // both always compared
+  if (!user || !pass) return page(401, pages.adminLogin('Wrong username or password.'));
+  for (const [k, exp] of adminSessions) if (exp < Date.now()) adminSessions.delete(k);
+  const token = randomBytes(32).toString('hex');
+  adminSessions.set(sha(token), Date.now() + ADMIN_MS);
+  res.setHeader('Set-Cookie', adminCookie(req, token, ADMIN_MS / 1000));
+  return res.writeHead(303, { Location: '/admin' }).end();
 }
 
 // --- crawler files ---
@@ -608,15 +666,8 @@ const server = createServer(async (req, res) => {
     .end(`google.com, ${ADS.client.replace('ca-', '')}, DIRECT, f08c47fec0942fa0\n`);
   if (path === '/sitemap.xml') return res.writeHead(200, { 'Content-Type': TYPES['.xml'], 'Cache-Control': 'public, max-age=3600' }).end(sitemapXml());
   const isRead = ['GET', 'HEAD'].includes(req.method);
-  // the owner's stats, behind the admin login (see adminAuth)
-  if (path === '/admin' && isRead && ADMIN_ON) {
-    res.setHeader('X-Robots-Tag', 'noindex');
-    res.setHeader('Cache-Control', 'no-store');
-    const auth = adminAuth(req);
-    if (auth === 'slow') return res.writeHead(429, { 'Content-Type': TYPES['.txt'], 'Retry-After': '900' }).end('Too many attempts. Try again later.\n');
-    if (auth === 'ask') return res.writeHead(401, { 'Content-Type': TYPES['.txt'], 'WWW-Authenticate': 'Basic realm="3D Chess admin", charset="UTF-8"' }).end('Admin login required.\n');
-    return sendBody(req, res, 200, TYPES['.html'], Buffer.from(pages.admin({ online: wss.clients.size, rooms: rooms.size })), true);
-  }
+  // the owner's stats, behind their own sign-in (see adminRoute)
+  if (ADMIN_ON && ADMIN_PATHS.has(path)) return adminRoute(req, res, path, isRead).catch(() => res.writeHead(400).end());
   const page = isRead && pages.render(path);
   if (page?.redirect) return res.writeHead(301, { Location: page.redirect }).end();
   if (page) {
@@ -725,9 +776,9 @@ function saveGame(room) {
     White: w?.name ?? 'Guest', Black: b?.name ?? 'Guest', Result: r.winner === 'w' ? '1-0' : r.winner === 'b' ? '0-1' : '1/2-1/2',
     TimeControl: room.tc, Termination: r.reason };
   for (const [k, v] of Object.entries(headers)) g.setHeader(k, v);
-  db.prepare(`INSERT INTO games (white, black, tc, pgn, winner, reason, rated, white_change, black_change, ended)
+  r.gameId = Number(db.prepare(`INSERT INTO games (white, black, tc, pgn, winner, reason, rated, white_change, black_change, ended)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(w?.id ?? null, b?.id ?? null, room.tc, g.pgn(), r.winner, r.reason,
-    rated ? 1 : 0, r.changes?.w ?? null, r.changes?.b ?? null, Date.now());
+    rated ? 1 : 0, r.changes?.w ?? null, r.changes?.b ?? null, Date.now()).lastInsertRowid); // players get its /game/<id> page to share
 }
 
 // Losing on time is a draw when the opponent could never checkmate (FIDE 6.9). We use the common

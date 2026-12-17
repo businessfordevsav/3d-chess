@@ -13,7 +13,7 @@ const PORT = 3998, BASE = `http://localhost:${PORT}`, DB_FILE = join(tmpdir(), `
 let srv;
 async function startServer(env = {}) {
   srv = spawn(process.execPath, ['--no-warnings', 'server.js'], {
-    cwd: import.meta.dirname, env: { ...process.env, PORT, DB_FILE, TRUST_PROXY: '1', ...env }, stdio: ['ignore', 'pipe', 'inherit'],
+    cwd: import.meta.dirname, env: { ...process.env, PORT, DB_FILE, TRUST_PROXY: '1', PUZZLE_URL: '', ...env }, stdio: ['ignore', 'pipe', 'inherit'],
   });
   srv.exited = new Promise(r => srv.once('exit', r));
   await new Promise(r => srv.stdout.once('data', r));
@@ -140,9 +140,10 @@ await startServer();
 try {
   // ===== chess rules, enforced by the server =====
   await check('/admin is a plain 404 when ADMIN_PASSWORD is not set', async () => {
-    const r = await fetch(BASE + '/admin', { headers: { authorization: 'Basic ' + Buffer.from('admin:').toString('base64') } });
+    assert.equal((await fetch(BASE + '/admin')).status, 404);
+    const r = await fetch(BASE + '/admin/login', { method: 'POST', redirect: 'manual', body: new URLSearchParams({ username: 'admin', password: '' }) });
     assert.equal(r.status, 404);
-    assert.equal(r.headers.get('www-authenticate'), null);
+    assert.equal(r.headers.get('set-cookie'), null);
   });
   await check('rules: castling through an attacked square is refused, the other side is allowed', async () => {
     const g = await seat('castle0001');
@@ -191,7 +192,7 @@ try {
     const g = await pair();
     let s;
     for (const [who, f, t] of [['w', 'f2', 'f3'], ['b', 'e7', 'e5'], ['w', 'g2', 'g4'], ['b', 'd8', 'h4']]) s = await play(g, who, f, t);
-    assert.deepEqual(s.result, { winner: 'b', reason: 'checkmate' });
+    assert.deepEqual({ ...s.result, gameId: undefined }, { winner: 'b', reason: 'checkmate', gameId: undefined }); // the id of its /game page varies
     s = await play(g, 'w', 'e2', 'e3');
     assert.equal(moves(s.pgn), '1. f3 e5 2. g4 Qh4#');
     closeAll(g);
@@ -214,7 +215,7 @@ try {
     assert.equal(s.claimable, 'threefold repetition');
     tf.b.send({ t: 'claim' }); // either player may claim, here the one not on move
     const [c] = await Promise.all([tf.w.next('state'), tf.b.next('state')]);
-    assert.deepEqual(c.result, { winner: null, reason: 'threefold repetition' });
+    assert.deepEqual({ ...c.result, gameId: undefined }, { winner: null, reason: 'threefold repetition', gameId: undefined }); // the id of its /game page varies
     closeAll(tf);
   });
   await check('rules: claims are checked by the server; spectators and early claims change nothing', async () => {
@@ -244,7 +245,7 @@ try {
     const ff = await pair();
     let s;
     for (let i = 0; i < 4; i++) for (const [who, f, t] of [['w', 'g1', 'f3'], ['b', 'g8', 'f6'], ['w', 'f3', 'g1'], ['b', 'f6', 'g8']]) s = await play(ff, who, f, t);
-    assert.deepEqual(s.result, { winner: null, reason: 'fivefold repetition' });
+    assert.deepEqual({ ...s.result, gameId: undefined }, { winner: null, reason: 'fivefold repetition', gameId: undefined }); // the id of its /game page varies
     const sf = await seat('seventyfive');
     assert.deepEqual((await play(sf, 'w', 'a1', 'a2')).result, { winner: null, reason: '75-move rule' });
     // the fifty-move claim from earlier also still works on its own room

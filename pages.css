@@ -91,3 +91,33 @@ footer span { margin-left: auto; }
 .ad ins { display: block; min-height: 100px; }
 .ad:has(ins[data-ad-status="unfilled"]) { display: none; }
 .bar { display: inline-block; height: 8px; min-width: 2px; background: var(--gold); border-radius: 4px; vertical-align: middle; }
+.login { max-width: 400px; margin: 48px auto; padding: 26px 28px 30px; }
+.login h1 { font-size: 40px; }
+.login form { display: flex; flex-direction: column; gap: 16px; margin-top: 18px; }
+.login label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+.login input { font: 400 16px var(--sans); color: var(--text); background: var(--raised); border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm); padding: 11px 13px; }
+.login input:focus { outline: 2px solid var(--gold); outline-offset: 1px; }
+.login .cta { margin-top: 4px; border: 0; cursor: pointer; font: 600 15px var(--sans); }
+.form-error { color: var(--danger); background: rgba(224, 113, 106, .1); border: 1px solid rgba(224, 113, 106, .3);
+  border-radius: var(--radius-sm); padding: 9px 13px; margin: 14px 0 0; font-size: 14px; }
+.signout { margin: 6px 0 0; }
+.signout button { background: none; border: 1px solid var(--line-strong); color: var(--muted); border-radius: var(--radius-sm);
+  padding: 7px 14px; font: 500 13px var(--sans); cursor: pointer; }
+.signout button:hover { color: var(--text); border-color: var(--gold); }
+
+/* /game and /puzzle: a flat board from the server, next to the move list */
+.game { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; margin: 18px 0; }
+.board { width: min(100%, 420px); border-radius: 6px; box-shadow: 0 10px 40px rgba(0, 0, 0, .45); }
+.board text { font-size: 8.6px; text-anchor: middle; font-family: 'Segoe UI Symbol', 'DejaVu Sans', 'Noto Sans Symbols 2', serif; }
+.board .pw { fill: #fffdf7; stroke: #2a2117; stroke-width: .35px; paint-order: stroke; }
+.board .pb { fill: #1c1712; }
+.moves { flex: 1; min-width: 200px; max-height: 420px; overflow-y: auto; margin: 0; padding: 0 0 0 2.6em; columns: 2 150px;
+  font: 14px/1.9 var(--mono); }
+.moves li { margin: 0; }
+.moves li span { display: inline-block; min-width: 4.5em; }
+.cta.ghost { background: none; color: var(--gold); border: 1px solid rgba(212, 175, 106, .5); margin-left: 8px; }
+.cta.ghost:hover { background: var(--gold-soft); color: var(--gold); }
+details.card { padding: 10px 18px; }
+details summary { cursor: pointer; color: var(--muted); }
+details pre { white-space: pre-wrap; font: 13px/1.6 var(--mono); }

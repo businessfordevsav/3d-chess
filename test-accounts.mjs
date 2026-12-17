@@ -39,7 +39,7 @@ await new Promise(r => mock.listen(GPORT, r));
 const outbox = [];
 const srv = spawn(process.execPath, ['--no-warnings', 'server.js'], {
   cwd: import.meta.dirname, stdio: ['ignore', 'pipe', 'inherit'],
-  env: { ...process.env, PORT, DB_FILE, TRUST_PROXY: '1', APP_URL: BASE, SMTP_HOST: '', ADMIN_PASSWORD: 'test admin password',
+  env: { ...process.env, PORT, DB_FILE, TRUST_PROXY: '1', APP_URL: BASE, PUZZLE_URL: '', SMTP_HOST: '', ADMIN_PASSWORD: 'test admin password',
     GOOGLE_CLIENT_ID: 'test-client', GOOGLE_CLIENT_SECRET: 'test-secret',
     GOOGLE_AUTH_URL: `${GBASE}/auth`, GOOGLE_TOKEN_URL: `${GBASE}/token`, GOOGLE_USERINFO_URL: `${GBASE}/userinfo` },
 });
@@ -389,24 +389,40 @@ try {
     assert.equal((await post('/api/account/nope', {}, { cookie: await signup('uma') })).status, 404);
     assert.equal((await post('/api/signup', [1, 2])).status, 400);
   });
-  await check('/admin has its own login: game accounts and wrong passwords get the login prompt, not the stats', async () => {
-    const basic = (u, p) => 'Basic ' + Buffer.from(`${u}:${p}`).toString('base64');
-    const ask = await get('/admin');
-    assert.equal(ask.status, 401);
-    assert.match(ask.headers.get('www-authenticate'), /^Basic realm=/);
-    assert.equal(ask.headers.get('cache-control'), 'no-store');
-    assert.doesNotMatch(await ask.text(), /Sign-ups/);
-    assert.equal((await get('/admin', { cookie: await signup('notboss') })).status, 401, 'a game account is not the admin login');
-    const as = (auth, ip) => fetch(BASE + '/admin', { headers: { authorization: auth, 'x-forwarded-for': ip ?? freshIp() } });
-    for (const auth of [basic('admin', 'wrong password!'), basic('root', 'test admin password'), basic('', 'test admin password'),
-      'Basic ' + Buffer.from('admintest admin password').toString('base64'), 'Basic !!!', 'Bearer x']) assert.equal((await as(auth)).status, 401, auth);
-    const ok = await as(basic('admin', 'test admin password'));
-    assert.equal(ok.status, 200);
-    const html = await ok.text();
-    for (const s of ['Connected players', 'Sign-ups, 1 / 7 / 30 days', 'Last 14 days', 'href="/u/notboss"']) assert.ok(html.includes(s), s);
+  await check('/admin has its own sign-in: a form, a 12-hour cookie only /admin sees, sign-out, capped guessing', async () => {
+    const signIn = (username, password, ip = freshIp()) => fetch(BASE + '/admin/login', { method: 'POST', redirect: 'manual',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-for': ip }, body: new URLSearchParams({ username, password }) });
+    const login = await get('/admin');
+    assert.equal(login.status, 200);
+    assert.equal(login.headers.get('cache-control'), 'no-store');
+    assert.match(login.headers.get('x-robots-tag'), /noindex/);
+    const form = await login.text();
+    assert.match(form, /<form method="post" action="\/admin\/login">/);
+    assert.doesNotMatch(form, /Sign-ups/);
+    assert.doesNotMatch(await (await get('/admin', { cookie: await signup('notboss') })).text(), /Sign-ups/, 'a game account is not the admin login');
+    for (const [u, p] of [['admin', 'wrong password!'], ['root', 'test admin password'], ['', 'test admin password'], ['admin', '']]) {
+      const r = await signIn(u, p);
+      assert.equal(r.status, 401, `${u}/${p}`);
+      assert.equal(r.headers.get('set-cookie'), null);
+      assert.match(await r.text(), /Wrong username or password/);
+    }
+    const ok = await signIn('admin', 'test admin password');
+    assert.equal(ok.status, 303);
+    assert.equal(ok.headers.get('location'), '/admin');
+    const set = ok.headers.get('set-cookie');
+    assert.match(set, /^adm=[0-9a-f]{64}; HttpOnly; SameSite=Strict; Path=\/admin; Max-Age=43200/);
+    const cookie = set.split(';')[0];
+    const stats = await (await get('/admin', { cookie })).text();
+    for (const s of ['Connected players', 'Sign-ups, 1 / 7 / 30 days', 'Last 14 days', 'href="/u/notboss"', 'action="/admin/logout"']) assert.ok(stats.includes(s), s);
+    assert.doesNotMatch(await (await get('/admin', { cookie: cookie.replace(/.$/, c => c === '0' ? '1' : '0') })).text(), /Sign-ups/, 'a tampered cookie');
+    assert.equal((await get('/admin/login')).status, 405);
+    const out = await post('/admin/logout', {}, { cookie });
+    assert.equal(out.status, 303);
+    assert.match(out.headers.get('set-cookie'), /^adm=; .*Max-Age=0/);
+    assert.doesNotMatch(await (await get('/admin', { cookie })).text(), /Sign-ups/, 'signed out on the server, not just the browser');
     const ip = freshIp(); // guessing is capped per network, and then even the right password waits
-    for (let i = 0; i < 30; i++) await as(basic('admin', `guess ${i}`), ip);
-    assert.equal((await as(basic('admin', 'test admin password'), ip)).status, 429);
+    for (let i = 0; i < 10; i++) await signIn('admin', `guess ${i}`, ip);
+    assert.equal((await signIn('admin', 'test admin password', ip)).status, 429);
   });
 } finally {
   srv.kill();

@@ -8,15 +8,21 @@ import { DatabaseSync } from 'node:sqlite';
 import WebSocket from 'ws';
 import { randomBytes, createHash } from 'node:crypto';
 import { glicko2 } from './glicko2.js';
+import { createServer } from 'node:http';
 
 // the worked example from Glickman's Glicko-2 paper
 const ex = glicko2({ rating: 1500, rd: 200, vol: 0.06 }, [[{ rating: 1400, rd: 30 }, 1], [{ rating: 1550, rd: 100 }, 0], [{ rating: 1700, rd: 300 }, 0]]);
 assert.deepEqual([ex.rating.toFixed(2), ex.rd.toFixed(2), ex.vol.toFixed(5)], ['1464.05', '151.52', '0.06000']);
 
 const PORT = 3999, BASE = `http://localhost:${PORT}`, DB_FILE = join(tmpdir(), `chess-test-${process.pid}.db`);
+// a stand-in for Lichess's daily puzzle: first an illegal one (must be refused), then a real one (after the restart below)
+const ILLEGAL = { puzzle: { id: 'bad', fen: '7k/8/8/8/8/8/8/K7 w - - 0 1', solution: ['a1a3'], themes: [] } };
+const GOOD = { puzzle: { id: 'qk5tG', rating: 1806, fen: '8/B3bK2/5p1k/6r1/6R1/p7/6p1/8 w - - 1 1', solution: ['g4h4', 'g5h5', 'a7e3', 'h6h7', 'h4h5'], themes: ['mateIn3', 'endgame'] } };
+let puzzleCalls = 0;
+const lichess = createServer((req, res) => res.end(JSON.stringify(puzzleCalls++ ? GOOD : ILLEGAL))).listen(3998);
 let srv;
 async function startServer() {
-  srv = spawn(process.execPath, ['--no-warnings', 'server.js'], { cwd: import.meta.dirname, env: { ...process.env, PORT, DB_FILE, TRUST_PROXY: '1' }, stdio: ['ignore', 'pipe', 'inherit'] });
+  srv = spawn(process.execPath, ['--no-warnings', 'server.js'], { cwd: import.meta.dirname, env: { ...process.env, PORT, DB_FILE, TRUST_PROXY: '1', PUZZLE_URL: 'http://localhost:3998/' }, stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise(r => srv.stdout.once('data', r));
 }
 async function stopServer() {
@@ -136,7 +142,8 @@ try {
   await both();
   blackLive.send({ t: 'draw' });
   [x] = await both();
-  assert.deepEqual(x.result, { winner: null, reason: 'agreement' });
+  assert.deepEqual(x.result, { winner: null, reason: 'agreement', gameId: x.result.gameId });
+  assert.ok(x.result.gameId > 0, 'a finished game tells the players its /game/<id> page');
   assert.equal(x.clock.running, null);
 
   // moves after the game ends are refused
@@ -160,7 +167,7 @@ try {
   const newWhite = ra.you === 'w' ? a : b2;
   newWhite.send({ t: 'resign' });
   [x] = await both();
-  assert.deepEqual(x.result, { winner: 'b', reason: 'resignation' });
+  assert.deepEqual(x.result, { winner: 'b', reason: 'resignation' }); // no moves yet: nothing saved, so no game page
 
   // matchmaking: two seekers on the same time control get paired; the lobby lists live games
   const lob = client();
@@ -223,6 +230,15 @@ try {
   assert.equal(prof.games[0].reason, 'checkmate');
   const saved = await (await fetch(BASE + '/api/games/' + prof.games[0].id)).json();
   assert.match(saved.pgn, /Qh4#/);
+  // its public page: who played, the result, the moves; a 2-move game stays out of search
+  const page = await fetch(BASE + '/game/' + saved.id), html = await page.text();
+  assert.equal(page.status, 200);
+  assert.match(html, /<h1>alice vs bob<\/h1>|<h1>bob vs alice<\/h1>/);
+  assert.match(html, /Black won by checkmate in 2 moves/);
+  assert.match(html, /<span>Qh4#<\/span>/);
+  assert.match(html, /<meta name="robots" content="noindex">/);
+  assert.equal(final.result.gameId, saved.id);
+  assert.equal((await fetch(BASE + '/game/999999')).status, 404);
 
   // a signed-in player gets their seat back without the tab's token, e.g. after closing the tab
   ua.ws.close();
@@ -298,9 +314,24 @@ try {
   for (const p of ['/icon.svg', '/favicon.ico']) assert.equal((await fetch(BASE + p)).headers.get('content-type'), 'image/svg+xml', p);
   for (const p of ['/server.js', '/package.json', '/models/../server.js', '/models/%2e%2e/server.js']) assert.equal((await fetch(BASE + p)).status, 404, p);
 
+  // the daily puzzle: the illegal one before the restart was refused, the real one since then is stored and shown
+  const today = new Date().toISOString().slice(0, 10);
+  assert.equal(puzzleCalls, 2, 'one fetch per start while the day has no puzzle');
+  const puz = await (await fetch(BASE + '/api/puzzles/' + today)).json();
+  assert.deepEqual([puz.fen, puz.solution.length], [GOOD.puzzle.fen, 5]);
+  assert.equal((await (await fetch(BASE + '/api/puzzles/latest')).json()).day, today, 'the menu\'s Daily puzzle button');
+  const puzPage = await (await fetch(BASE + '/puzzle')).text();
+  assert.match(puzPage, /<h1>White to move and mate in 3<\/h1>/);
+  assert.match(puzPage, /<b>Rh4\+<\/b> <span class="muted">Rh5<\/span>/);
+  assert.match(puzPage, new RegExp(`href="/\\?puzzle=${today}"`));
+  assert.equal((await fetch(BASE + '/puzzle/' + today, { redirect: 'manual' })).headers.get('location'), '/puzzle');
+  assert.equal((await fetch(BASE + '/puzzle/2001-01-01')).status, 404);
+  for (const p of ['/play-chess-against-computer', '/play-chess-with-friends']) assert.equal((await fetch(BASE + p)).status, 200, p);
+
   console.log('rooms: all checks passed');
   for (const x of [a, b2, c, lob, s1, s2]) x.ws.close();
 } finally {
   srv.kill();
+  lichess.close();
   for (const f of [DB_FILE, DB_FILE + '-wal', DB_FILE + '-shm']) rmSync(f, { force: true });
 }

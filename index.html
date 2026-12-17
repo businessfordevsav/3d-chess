@@ -429,6 +429,7 @@
       <button id="vsCpu" class="choice"><b>Play the computer</b><small>Stockfish, four levels</small></button>
       <button id="local2p" class="choice"><b>Pass and play</b><small>Two players, one screen</small></button>
     </div>
+    <button id="puzzleBtn" class="choice wide"><b>Daily puzzle</b><small>A new one every day</small></button>
     <div id="liveSection" hidden>
       <h2>Live now</h2>
       <ul id="liveList"></ul>
@@ -451,11 +452,6 @@
 </dialog>
 <dialog id="auth">
   <div class="auth">
-    <div id="gateIntro" hidden>
-      <p class="eyebrow" style="margin: 0">Welcome to</p>
-      <h2 style="font-size: 36px; margin: 2px 0 4px">3D Chess</h2>
-      <p class="hint" style="font-size: 13px">Sign in to keep a rating and your game history, or play as a guest.</p>
-    </div>
     <div class="tabs" role="tablist" id="authTabs">
       <button type="button" role="tab" data-view="signin">Sign in</button>
       <button type="button" role="tab" data-view="signup">Create account</button>
@@ -500,11 +496,6 @@
       <p class="err" role="alert"></p>
       <button class="primary wide">Save new password</button>
     </form>
-    <div id="guestBlock" hidden>
-      <div class="or">or</div>
-      <button type="button" id="guestBtn" class="wide" style="margin-top: 12px">Continue as guest</button>
-      <p class="hint" style="text-align: center; margin-top: 6px">Guests can play anyone, but games aren't rated or saved to a profile.</p>
-    </div>
     <button type="button" id="authCancel" class="link" style="align-self: center">Close</button>
     <nav class="site-links" aria-label="More" style="margin-top: 0"><a href="/learn">Learn</a><a href="/leaderboard">Leaderboard</a><a href="/how-to-play">How to play</a><a href="/about">About</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>
   </div>
@@ -589,7 +580,7 @@
   <div id="overMark" class="over-mark" aria-hidden="true"></div>
   <h2 id="overTitle"></h2>
   <p id="overReason"></p>
-  <form method="dialog"><button value="" class="ghost">View board</button><button id="again" value="again" class="primary"></button></form>
+  <form method="dialog"><button value="" class="ghost">View board</button><button type="button" id="shareGame" class="ghost" hidden>Share</button><button id="again" value="again" class="primary"></button></form>
 </dialog>
 <div id="toasts" aria-live="polite"></div>
 <div id="loading" role="status"><span class="brand-mark" aria-hidden="true">♞</span><span class="spinner" aria-hidden="true"></span><span id="loadingText">Setting up the board…</span></div>
@@ -951,6 +942,11 @@ function showMoves() {
 
 const over = document.getElementById('over'), againBtn = document.getElementById('again');
 let shownOver = null; // which finished game the dialog was last shown for
+// the phone's share sheet where there is one, otherwise the clipboard
+function shareLink(url, title) {
+  if (navigator.share) return navigator.share({ url, title }).catch(() => {});
+  navigator.clipboard?.writeText(url).then(() => toast('Link copied. Paste it anywhere to share the game.'), () => toast(url, 'info', 10000));
+}
 function showOver(r) {
   document.getElementById('overTitle').textContent = resultTitle(r);
   const change = online?.color && r.changes?.[online.color];
@@ -960,6 +956,8 @@ function showOver(r) {
   document.getElementById('overMark').textContent = r.reason === 'aborted' ? '–' : !r.winner ? '½' : online?.color && r.winner !== online.color ? '♚\uFE0E' : '♔\uFE0E';
   againBtn.textContent = !online ? 'New game' : online.rematch.includes(otherColor(online.color)) ? 'Accept rematch' : 'Rematch';
   againBtn.hidden = online && !online.color; // spectators can't rematch
+  btn('shareGame').hidden = !r.gameId;
+  btn('shareGame').onclick = () => shareLink(`${location.origin}/game/${r.gameId}`, `${resultTitle(r)} on 3D Chess`);
   if (!over.open) ask(over).then(v => {
     if (v !== 'again') return;
     online ? send({ t: 'rematch' }) : restart(() => game.reset());
@@ -1022,12 +1020,48 @@ async function playMove(mv) {
   syncPieces();
   await faceSideToMove();
   busy = false;
+  if (puzzle) return puzzleStep(m);
   maybeCpu();
+}
+
+// --- the daily puzzle (/?puzzle=<day>): you play the side to move; a wrong move is taken back, a right one gets the reply
+let puzzle = null; // { day, solution (UCI moves), i (next one), color (yours) }
+const pause = ms => new Promise(r => setTimeout(r, ms));
+async function startPuzzle(day) {
+  const r = await api('/api/puzzles/' + day);
+  if (!r.ok) { toast(r.error, 'error'); return showLobby(); }
+  await idle();
+  btn('lobby').hidden = true;
+  modeEl.value = '2p';
+  shownOver = null;
+  await restart(() => game.load(r.fen));
+  puzzle = { day, solution: r.solution, i: 0, color: game.turn() };
+  toast(`Puzzle: ${puzzle.color === 'w' ? 'White' : 'Black'} to move. Find the best move.`, 'info', 6000);
+}
+async function puzzleStep(m) {
+  if (m.color !== puzzle.color) return;
+  if (m.from + m.to + (m.promotion ?? '') !== puzzle.solution[puzzle.i] && !game.isCheckmate()) { // any mate counts, as on Lichess
+    toast('Not quite. Try again.', 'error', 2500);
+    await pause(500);
+    const p = puzzle;
+    await restart(() => game.undo());
+    puzzle = p;
+    return;
+  }
+  puzzle.i++;
+  if (puzzle.i >= puzzle.solution.length || game.isCheckmate()) {
+    puzzle = null;
+    return toast('Puzzle solved! A new one arrives every day.', 'info', 7000);
+  }
+  const reply = puzzle.solution[puzzle.i++];
+  await pause(400);
+  await playMove({ from: reply.slice(0, 2), to: reply.slice(2, 4), promotion: reply[4] });
 }
 
 async function onSquare(sq) {
   if (!realSet || busy || currentResult() || game.turn() === cpuColor()) return;
   if (online && (game.turn() !== online.color || !online.seats.w || !online.seats.b)) return;
+  if (puzzle && game.turn() !== puzzle.color) return;
   const move = targets.find(m => m.to === sq), prev = selected;
   selected = null; targets = [];
   if (move) {
@@ -1063,6 +1097,7 @@ renderer.domElement.addEventListener('pointerup', e => {
 async function restart(fn) {
   if (busy) return;
   busy = true;
+  puzzle = null; // any new game or position ends a puzzle (a wrong guess puts it back, see puzzleStep)
   localClaim = null; // a claim belongs to the game it was made in, not to a new game with the same moves
   await fn(); selected = null; targets = []; syncPieces(); update();
   sideEl.disabled = !cpuColor();
@@ -1199,15 +1234,16 @@ function showLobbyGames(games) {
     return li;
   }));
 }
-for (const b of document.querySelectorAll('#seekBtns button')) b.onclick = () => toServer({ t: 'seek', tc: b.dataset.tc });
+for (const b of document.querySelectorAll('#seekBtns button')) b.onclick = async () => { if (await ensurePlayer()) toServer({ t: 'seek', tc: b.dataset.tc }); };
 btn('cancelSeek').onclick = () => send({ t: 'cancelSeek' });
 btn('friendBtn').onclick = async () => {
   const tc = await ask(document.getElementById('tcPick'));
-  if (tc) toServer({ t: 'create', tc });
+  if (tc && await ensurePlayer()) toServer({ t: 'create', tc });
 };
 const playLocal = mode => { send({ t: 'cancelSeek' }); btn('lobby').hidden = true; modeEl.value = mode; restart(() => {}); };
 btn('vsCpu').onclick = () => playLocal(modeEl.value === '2p' ? 'medium' : modeEl.value);
 btn('local2p').onclick = () => playLocal('2p');
+btn('puzzleBtn').onclick = () => { send({ t: 'cancelSeek' }); startPuzzle('latest'); };
 btn('closeLobby').onclick = () => { send({ t: 'cancelSeek' }); btn('lobby').hidden = true; update(); };
 document.getElementById('online').onclick = async () => {
   if (!online) return showLobby();
@@ -1276,11 +1312,16 @@ try {
 const linkRoom = location.pathname.match(/^\/g\/([a-z0-9]+)$/)?.[1];
 // into the game: join the linked room, or show the menu. Runs once the player has signed in or chosen to be a guest.
 let entered = false;
-function enterSite() {
+async function enterSite() {
   if (entered) return;
   entered = true;
-  if (linkRoom) connect(() => ({ t: 'join', room: linkRoom, token: seatStore.get('seat:' + linkRoom) }));
-  else showLobby();
+  if (/^\d+$/.test(params.get('game') ?? '')) return replayGame(params.get('game'));
+  if (/^\d{4}-\d{2}-\d{2}$/.test(params.get('puzzle') ?? '')) return startPuzzle(params.get('puzzle'));
+  if (params.get('play') === 'computer') return idle().then(() => playLocal(modeEl.value === '2p' ? 'medium' : modeEl.value)); // from the landing pages
+  if (params.get('play') === 'friend') { showLobby(); return btn('friendBtn').click(); }
+  if (!linkRoom) return showLobby();
+  if (!seatStore.get('seat:' + linkRoom)) await ensurePlayer(); // to take the free seat; without an account the link still lets you watch
+  connect(() => ({ t: 'join', room: linkRoom, token: seatStore.get('seat:' + linkRoom) }));
 }
 
 // --- accounts: sign in, create account, password reset, account settings ---
@@ -1341,33 +1382,29 @@ for (const eye of document.querySelectorAll('.eye')) eye.onclick = () => {
   eye.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
 };
 
-// gate: the first screen, before the menu or a game link: sign in, create an account, or continue as a guest
-let gate = false;
 function showAuth(view = 'signin') {
   for (const f of document.querySelectorAll('#auth form')) { f.hidden = f.dataset.view !== view; formMsg(f); }
   for (const t of document.querySelectorAll('#authTabs button')) t.setAttribute('aria-selected', t.dataset.view === view);
   const entry = view === 'signin' || view === 'signup';
   btn('authTabs').hidden = !entry;
   btn('googleBlock').hidden = !entry || !googleOn;
-  btn('gateIntro').hidden = !gate || !entry;
-  btn('guestBlock').hidden = !gate || !entry;
-  btn('authCancel').hidden = gate && entry; // at the gate the way out is signing in or choosing guest
   if (!btn('auth').open) btn('auth').showModal();
   $(`#auth form[data-view="${view}"] input`)?.focus();
 }
 for (const t of document.querySelectorAll('#authTabs button, #auth [data-goto]')) t.onclick = () => showAuth(t.dataset.view || t.dataset.goto);
-btn('authCancel').onclick = () => gate ? showAuth('signin') : btn('auth').close(); // from "forgot" back to the gate's sign-in
-btn('auth').addEventListener('cancel', e => { if (gate) e.preventDefault(); }); // Esc doesn't skip the gate
-// Chrome closes a modal anyway on a second quick Esc, whatever the cancel handler says: reopen it
-btn('auth').addEventListener('close', () => { if (gate && !me) setTimeout(() => showAuth('signin')); });
-btn('guestBtn').onclick = async () => {
-  btn('guestBtn').disabled = true;
-  const r = await api('/api/guest', {}); // a temporary guest account: signed in, with a Guest_ name opponents see
-  btn('guestBtn').disabled = false;
-  if (!r.ok) return toast(r.error, 'error');
-  try { sessionStorage.setItem('notice', `You're playing as ${r.user.name}. Save your account from your profile to keep your games and get a rating.`); } catch {}
-  location.reload();
-};
+btn('authCancel').onclick = () => btn('auth').close();
+// No sign-in wall: anyone can look around and play the computer. Playing someone online needs an account,
+// so the first time, a temporary guest account is made quietly (saved later from the profile, if they like).
+async function ensurePlayer() {
+  if (me) return true;
+  const r = await api('/api/guest', {});
+  if (!r.ok) { toast(r.error, 'error'); showAuth('signin'); return false; }
+  me = r.user;
+  btn('account').textContent = rated(me);
+  toast(`You're playing as ${me.name}. Save your account from your profile to keep your games and get a rating.`, 'info', 8000);
+  if (net) { const old = net; net = null; old.close(); } // the socket learned who you are when it opened: start a new one
+  return true;
+}
 let googleOn = false;
 // ads (AdSense) in the Menu only, never during a game; the script loads the first time the Menu opens
 let adsConfig = null, menuAdShown = false;
@@ -1431,7 +1468,7 @@ if (params.get('verify')) api('/api/verify', { token: params.get('verify') }).th
 if (params.get('reset')) {
   resetToken = params.get('reset');
   showAuth('reset');
-  btn('auth').addEventListener('close', () => { if (!me) { gate = true; showAuth('signin'); } else enterSite(); }, { once: true });
+  btn('auth').addEventListener('close', () => enterSite(), { once: true });
 }
 try { const n = sessionStorage.getItem('notice'); if (n) { sessionStorage.removeItem('notice'); toast(n); } } catch {}
 
@@ -1441,7 +1478,7 @@ Promise.all([api('/api/config').catch(() => ({})), api('/api/me')]).then(([confi
   if (r.status === 404) return enterSite(); // no game server (static hosting): no accounts, local play only
   me = r.user;
   if (me) enterSite();
-  else if (!resetToken) { gate = true; showAuth('signin'); }
+  else if (!resetToken) enterSite();
   btn('account').hidden = false;
   btn('account').textContent = me ? rated(me) : 'Sign in';
   let welcome = null;
@@ -1542,6 +1579,16 @@ btn('deleteForm').onsubmit = e => { e.preventDefault(); const f = e.target; busy
   try { for (const k of Object.keys(sessionStorage)) if (k.startsWith('seat:')) sessionStorage.removeItem(k); sessionStorage.setItem('notice', 'Your account was deleted.'); } catch {}
   location.href = '/';
 }); };
+// a finished game on the board, to step through (from a profile, or a /game/<id> page's "Replay in 3D")
+async function replayGame(id) {
+  const r = await api('/api/games/' + id);
+  if (!r.ok) return toast(r.error, 'error');
+  await idle();
+  btn('lobby').hidden = true;
+  modeEl.value = '2p';
+  shownOver = null;
+  restart(() => game.loadPgn(r.pgn));
+}
 async function openProfile(name) {
   const p = await api('/api/users/' + encodeURIComponent(name));
   if (!p.ok) return;
@@ -1559,14 +1606,7 @@ async function openProfile(name) {
     info.textContent = `${outcome} vs ${opp} · ${g.reason}${change} · ${new Date(g.ended).toLocaleDateString()}`;
     replay.textContent = 'Replay';
     replay.disabled = !!online;
-    replay.onclick = async () => {
-      const { pgn } = await api('/api/games/' + g.id);
-      btn('profile').close();
-      btn('lobby').hidden = true;
-      modeEl.value = '2p';
-      shownOver = null;
-      restart(() => game.loadPgn(pgn));
-    };
+    replay.onclick = () => { btn('profile').close(); replayGame(g.id); };
     li.append(info, replay);
     return li;
   }) : [Object.assign(document.createElement('li'), { textContent: 'No games yet.' })]));
