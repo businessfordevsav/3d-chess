@@ -1213,15 +1213,22 @@ const shareEl = document.getElementById('share'), shareUrl = document.getElement
 const send = m => net?.readyState === 1 && net.send(JSON.stringify(m));
 const idle = () => new Promise(res => { const f = () => busy ? setTimeout(f, 50) : res(); f(); });
 
+// No game server at all (static hosting: the itch.io copy): local play only, and nowhere to send a bug report
+let noServer = false;
+function goOffline() {
+  noServer = true;
+  for (const el of [btn('lobbyOnline'), btn('puzzleBtn'), btn('reportBtn'), ...document.querySelectorAll('.report-link')]) el.hidden = true;
+  btn('lobbyOffline').hidden = false;
+}
+
 function connect(hello) {
+  if (noServer) return;
   const ws = net = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
   ws.onopen = () => send(hello());
   ws.onmessage = e => onServer(JSON.parse(e.data));
-  ws.onerror = () => { // no server (the itch.io copy): local play only, and nowhere to send a bug report
-    if (online) return;
-    for (const el of [btn('lobbyOnline'), btn('puzzleBtn'), btn('reportBtn'), ...document.querySelectorAll('.report-link')]) el.hidden = true;
-    btn('lobbyOffline').hidden = false;
-  };
+  // The server is there (see goOffline) but this connection failed: a network that blocks WebSockets, or a blip.
+  // Say so; the online buttons try again when pressed. Hiding them would move the lobby under the player's finger.
+  ws.onerror = () => { if (!online && !noServer) toast("Can't reach the game server for online play. Check your connection and try again.", 'error', 7000); };
   ws.onclose = () => { if (online && net === ws) setTimeout(() => connect(rejoin), 1000); }; // keep trying to get back in
 }
 const rejoin = () => ({ t: 'join', room: online.room, token: seatStore.get('seat:' + online.room) });
@@ -1579,7 +1586,7 @@ Promise.all([api('/api/config').catch(() => ({})), api('/api/me')]).then(([confi
     Object.assign(a, { href: config.support, target: '_blank', rel: 'noopener', hidden: false, onclick: () => track('support_click') });
     a.closest('.over-support')?.removeAttribute('hidden');
   }
-  if (r.status === 404) return enterSite(); // no game server (static hosting): no accounts, local play only
+  if (r.status === 404) { goOffline(); return enterSite(); } // no game server (static hosting): no accounts, local play only
   me = r.user;
   if (me) enterSite();
   else if (!resetToken) enterSite();
