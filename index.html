@@ -612,7 +612,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 100);
 camera.position.set(0, 10, 10);
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }); // transparent: the page's gradient shows behind the board
-renderer.setPixelRatio(devicePixelRatio);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); // 3x phones cost 2.25x the pixels for no visible gain
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -622,6 +622,10 @@ document.body.appendChild(renderer.domElement);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 Object.assign(controls, { enableDamping: true, enablePan: false, minDistance: 6, maxDistance: 36, maxPolarAngle: Math.PI / 2.2 });
+// draw only when something changed: an idle board costs nothing, instead of 60 shadowed frames a second
+let dirty = true;
+const redraw = () => { dirty = true; };
+controls.addEventListener('change', redraw);
 
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture; // soft reflections on the lacquer
 scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 0.4));
@@ -678,6 +682,7 @@ function applyTheme(name) {
   document.documentElement.style.setProperty('--scene-bg', '#' + t.bg.toString(16).padStart(6, '0'));
   frame.visible = !useRealBoard();
   if (realBoard) realBoard.visible = useRealBoard();
+  redraw();
 }
 const restoreSelect = (el, key) => { const v = store.get(key); if ([...el.options].some(o => o.value === v)) el.value = v; };
 restoreSelect(themeEl, 'theme');
@@ -748,6 +753,7 @@ scene.add(pieceGroup);
 // ponytail: animates the old meshes, then rebuilds every piece; fine at 32 pieces
 function syncPieces() {
   pieceGroup.clear();
+  redraw();
   if (!realSet) return; // model still loading; its onload calls us again
   for (const p of game.board().flat()) if (p) {
     const g = makePiece(p.type, p.color);
@@ -765,6 +771,7 @@ const tween = (ms, step) => new Promise(done => {
   const frame = now => {
     const t = Math.min(1, (now - t0) / ms);
     step(ease(t), t);
+    redraw();
     t < 1 ? requestAnimationFrame(frame) : done();
   };
   requestAnimationFrame(frame);
@@ -894,6 +901,7 @@ function paint() {
   }
   if (selected) tint(selected, 0x5fa8d3);
   for (const m of targets) tint(m.to, m.captured ? 0xd9734a : 0x7cc47f);
+  redraw();
 }
 
 // --- results, move list, game-over screen ---
@@ -1639,11 +1647,12 @@ addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
   fitCamera();
+  redraw();
 });
 fitCamera();
 
 restart(() => { if (!linkRoom) try { game.loadPgn(store.get('pgn') ?? ''); } catch {} }); // resume the autosaved local game (not on a game link)
-renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+renderer.setAnimationLoop(() => { controls.update(); if (dirty) { dirty = false; renderer.render(scene, camera); } });
 Object.assign(window, { game, restart }); // console debugging: restart(() => game.load(fen))
 </script>
 </body>
