@@ -7,6 +7,7 @@ import { join, normalize, extname } from 'node:path';
 import { randomBytes, randomUUID, scrypt, timingSafeEqual, createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { mkdirSync } from 'node:fs';
+import { BlockList } from 'node:net';
 import { DatabaseSync } from 'node:sqlite';
 import { WebSocketServer } from 'ws';
 import nodemailer from 'nodemailer';
@@ -48,6 +49,7 @@ addColumn('users', 'email', 'TEXT');
 addColumn('users', 'email_verified', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('users', 'google_sub', 'TEXT'); // Google's stable account id, when linked
 addColumn('users', 'guest', 'INTEGER NOT NULL DEFAULT 0'); // a temporary guest account, until it is saved
+addColumn('users', 'banned', 'INTEGER NOT NULL DEFAULT 0'); // suspended by the admin: signed out, can't sign in or play
 addColumn('sessions', 'ua', 'TEXT');
 addColumn('sessions', 'last_seen', 'INTEGER');
 db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email COLLATE NOCASE);
@@ -55,6 +57,7 @@ db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email COLLATE NO
   CREATE TABLE IF NOT EXISTS puzzles (day TEXT PRIMARY KEY, id TEXT NOT NULL, fen TEXT NOT NULL, solution TEXT NOT NULL, rating INTEGER, themes TEXT);
   CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY, created INTEGER NOT NULL, user_id INTEGER REFERENCES users(id),
     message TEXT NOT NULL, page TEXT, game TEXT, errors TEXT, ua TEXT);`);
+addColumn('reports', 'player', 'TEXT'); // "Report player": the opponent's name
 
 // --- the daily puzzle: Lichess's puzzle of the day (CC0), fetched once a day and kept, so /puzzle/<day> grows an archive ---
 const PUZZLE_URL = process.env.PUZZLE_URL ?? 'https://lichess.org/api/puzzle/daily'; // empty: no fetching (tests, offline)
@@ -106,7 +109,7 @@ function userFromReq(req) {
   const u = db.prepare(`SELECT u.*, s.rowid AS session_id, s.last_seen FROM sessions s JOIN users u ON u.id = s.user_id
     WHERE s.token = ? AND s.created > ?`).get(sha(sid), Date.now() - SESSION_MS);
   if (u && Date.now() - (u.last_seen ?? 0) > 10 * 6e4) db.prepare('UPDATE sessions SET last_seen = ? WHERE token = ?').run(Date.now(), sha(sid)); // "last active", at most every 10 min
-  return u ?? null;
+  return u && !u.banned ? u : null; // a suspended account is signed out everywhere
 }
 // HTTPS directly, or behind a proxy/host (Render, Fly, nginx) that terminates TLS and says so
 const cookieFlags = req => 'HttpOnly; SameSite=Lax; Path=/' + (req.socket.encrypted || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '');
@@ -125,7 +128,19 @@ function endSessions(userId, keepHash = null) {
 
 // Behind a reverse proxy every request comes from the proxy's address; set TRUST_PROXY=1 there so
 // limits apply per real client (the first X-Forwarded-For hop). Never set it when clients connect directly.
-const clientIp = req => (process.env.TRUST_PROXY && req.headers['x-forwarded-for']?.split(',')[0].trim()) || req.socket.remoteAddress;
+const peerIp = req => ((process.env.TRUST_PROXY && req.headers['x-forwarded-for']?.split(',')[0].trim()) || req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+// With Cloudflare's proxy (orange cloud) on, every request comes from Cloudflare and the visitor is in CF-Connecting-IP.
+// That header is believed only from Cloudflare's own addresses (https://www.cloudflare.com/ips), so it can't be faked
+// by calling the server directly. With the proxy off nothing changes.
+const CLOUDFLARE = new BlockList();
+for (const c of `173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20
+  197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22
+  2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32`.split(/\s+/)) {
+  const [net, bits] = c.split('/');
+  CLOUDFLARE.addSubnet(net, +bits, net.includes(':') ? 'ipv6' : 'ipv4');
+}
+const viaCloudflare = req => { const p = peerIp(req); try { return CLOUDFLARE.check(p, p.includes(':') ? 'ipv6' : 'ipv4'); } catch { return false; } };
+const clientIp = req => (viaCloudflare(req) && req.headers['cf-connecting-ip']) || peerIp(req);
 // at most `max` events per `ms` for each key; returns false once the key is over the limit
 function limiter(max, ms) {
   const hits = new Map();
@@ -143,7 +158,8 @@ const mailIpLimit = limiter(5, 60 * 6e4), mailUserLimit = limiter(3, 60 * 6e4); 
 const guestLimit = limiter(10, 60 * 6e4), usernameLimit = limiter(120, 6e4); // new guest accounts; username checks/suggestions
 const reportLimit = limiter(5, 60 * 6e4); // bug reports per network
 const eventLimit = limiter(120, 60 * 6e4); // analytics events per network
-const LIMITERS = [signupLimit, loginLimit, mailIpLimit, mailUserLimit, guestLimit, usernameLimit, reportLimit, eventLimit];
+const requestLimit = limiter(Number(process.env.REQUEST_LIMIT) || 600, 6e4); // any HTTP request, per network per minute: a page load is ~30
+const LIMITERS = [signupLimit, loginLimit, mailIpLimit, mailUserLimit, guestLimit, usernameLimit, reportLimit, eventLimit, requestLimit];
 
 // --- analytics: daily totals only. No cookies, nothing stored in the browser, no row per visitor. ---
 // A unique visitor is a hash of address + browser with a random salt that changes every UTC day and is never
@@ -172,7 +188,7 @@ function countView(req, path, url) {
     visitorDay.seen.add(id);
     count('visitors', 'all');
     count('device', /iPad|Tablet/i.test(ua) ? 'tablet' : /Mobi|Android|iPhone/i.test(ua) ? 'mobile' : 'desktop');
-    const country = req.headers['cf-ipcountry']; // set when the site is behind Cloudflare's proxy
+    const country = viaCloudflare(req) && req.headers['cf-ipcountry']; // only with Cloudflare's proxy on
     if (/^[A-Z]{2}$/.test(country ?? '') && country !== 'XX') count('country', country);
   }
   count('views', path.replace(/^\/game\/\d+$/, '/game/:id').replace(/^\/u\/.+/, '/u/:player').replace(/^\/puzzle\/.+/, '/puzzle/:day').replace(/^\/g\/.+/, '/g/:link'));
@@ -347,6 +363,7 @@ async function api(req, res, path) {
       const row = db.prepare(`SELECT * FROM users WHERE ${login.includes('@') ? 'email' : 'name'} = ? COLLATE NOCASE`).get(login); // emails match in any case, like names
       const ok = await checkPassword(password, row ? row.hash : DUMMY_HASH); // always hash, so timing doesn't reveal which accounts exist
       if (!row || !ok) return json(res, 401, { error: 'Wrong username, email or password. Signed up with Google? Use Continue with Google.' });
+      if (row.banned) return json(res, 403, { error: 'This account is suspended for breaking the fair-play rules.' });
       startSession(req, res, row);
       return json(res, 200, { user: selfUser(row) });
     }
@@ -359,9 +376,9 @@ async function api(req, res, path) {
       const message = str(body.message).trim();
       if (message.length < 5 || message.length > 2000) return json(res, 400, { error: 'Describe the problem in 5 to 2,000 characters.' });
       if (!reportLimit(ip)) return json(res, 429, { error: 'Thanks, we have your reports. Try again in an hour.' });
-      db.prepare('INSERT INTO reports (created, user_id, message, page, game, errors, ua) VALUES (?, ?, ?, ?, ?, ?, ?)').run(Date.now(),
+      db.prepare('INSERT INTO reports (created, user_id, message, page, game, errors, ua, player) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(Date.now(),
         userFromReq(req)?.id ?? null, message, str(body.page).slice(0, 300), str(body.game).slice(0, 4000), str(body.errors).slice(0, 2000),
-        String(req.headers['user-agent'] ?? '').slice(0, 300));
+        String(req.headers['user-agent'] ?? '').slice(0, 300), str(body.player).trim().slice(0, 40) || null);
       return json(res, 201, { ok: true });
     }
     if (path === '/api/guest') {
@@ -609,6 +626,7 @@ async function google(req, res, url) {
     count('event', 'signup');
     user = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(lastInsertRowid));
   }
+  if (user.banned) return redirect(res, '/?auth=suspended');
   startSession(req, res, user);
   return redirect(res, '/?auth=google');
 }
@@ -670,7 +688,7 @@ function sendBody(req, res, status, type, body, cacheKey) {
 // /admin has its own login, apart from game accounts: a sign-in form, then a 12-hour cookie that only /admin sees.
 // Off (a plain 404, like any missing page) unless ADMIN_PASSWORD has 12+ characters.
 const ADMIN_USER = process.env.ADMIN_USER || 'admin', ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? '';
-const ADMIN_ON = ADMIN_PASSWORD.length >= 12, ADMIN_MS = 12 * 36e5, ADMIN_PATHS = new Set(['/admin', '/admin/login', '/admin/logout']);
+const ADMIN_ON = ADMIN_PASSWORD.length >= 12, ADMIN_MS = 12 * 36e5, ADMIN_PATHS = new Set(['/admin', '/admin/login', '/admin/logout', '/admin/ban']);
 if (ADMIN_PASSWORD && !ADMIN_ON) console.warn('warning: ADMIN_PASSWORD needs at least 12 characters; /admin is off');
 const adminLimit = limiter(10, 15 * 6e4); LIMITERS.push(adminLimit); // sign-in attempts per network: guessing stays hopeless
 // ponytail: admin sessions live in memory (sha(token) -> expiry), so a restart or deploy signs the admin out
@@ -700,6 +718,19 @@ async function adminRoute(req, res, path, isRead) {
     res.setHeader('Set-Cookie', adminCookie(req, '', 0));
     return res.writeHead(303, { Location: '/admin' }).end();
   }
+  if (path === '/admin/ban') { // the admin cookie is SameSite=Strict, so another site can't post this
+    if (!isAdmin(req)) return res.writeHead(403).end();
+    const form = await readForm(req), u = db.prepare('SELECT id FROM users WHERE name = ?').get(form.get('name') ?? '');
+    if (u) {
+      const ban = form.get('ban') === '1';
+      db.prepare('UPDATE users SET banned = ? WHERE id = ?').run(ban ? 1 : 0, u.id);
+      if (ban) {
+        db.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
+        for (const ws of wss.clients) if (ws.user?.id === u.id) ws.close(4001, 'signed out');
+      }
+    }
+    return res.writeHead(303, { Location: '/admin#reports' }).end();
+  }
   if (!adminLimit(clientIp(req))) return page(429, pages.adminLogin('Too many attempts. Try again in 15 minutes.'));
   const form = await readForm(req);
   const user = sameSecret(form.get('username') ?? '', ADMIN_USER), pass = sameSecret(form.get('password') ?? '', ADMIN_PASSWORD); // both always compared
@@ -726,6 +757,8 @@ const server = createServer(async (req, res) => {
   for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
   let path = '';
   try { path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)); } catch {}
+  if (path !== '/healthz' && !requestLimit(clientIp(req)))
+    return res.writeHead(429, { 'Content-Type': TYPES['.txt'], 'Retry-After': '60' }).end('Too many requests. Wait a minute and try again.\n');
   if (path.startsWith('/api/')) {
     res.setHeader('X-Robots-Tag', 'noindex');
     return api(req, res, path).catch(() => json(res, 500, { error: 'Server error.' }));

@@ -361,7 +361,8 @@ try {
   await visit('/learn');
   await visit('/?ref=itch');
   await visit('/game/' + saved.id); // grouped as /game/:id
-  await visit('/', { 'x-forwarded-for': '10.88.0.2', 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148', 'cf-ipcountry': 'IN' });
+  await visit('/', { 'x-forwarded-for': '104.16.0.9', 'cf-connecting-ip': '10.88.0.2', 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148', 'cf-ipcountry': 'IN' }); // through Cloudflare
+  await visit('/learn', { 'cf-ipcountry': 'US' }); // not from Cloudflare: a made-up country
   await visit('/', { 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' });
   await visit('/nope'); // a 404 is not a page view
   const ev = name => fetch(BASE + '/api/event', { method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': CHROME }, body: JSON.stringify({ name }) });
@@ -369,8 +370,8 @@ try {
   await ev('puzzle_solved');
   await ev('drop table'); // not an event we know: ignored
   const sdb = new DatabaseSync(DB_FILE), stat = (kind, key) => sdb.prepare('SELECT SUM(n) AS n FROM stats WHERE kind = ? AND key = ?').get(kind, key).n;
-  assert.deepEqual([stat('visitors', 'all'), stat('views', '/'), stat('views', '/learn'), stat('views', '/game/:id'), stat('views', '/nope')], [2, 3, 1, 1, null]);
-  assert.deepEqual([stat('source', 'google.com'), stat('source', 'itch'), stat('device', 'desktop'), stat('device', 'mobile'), stat('country', 'IN')], [1, 1, 1, 1, 1]);
+  assert.deepEqual([stat('visitors', 'all'), stat('views', '/'), stat('views', '/learn'), stat('views', '/game/:id'), stat('views', '/nope')], [2, 3, 2, 1, null]);
+  assert.deepEqual([stat('source', 'google.com'), stat('source', 'itch'), stat('device', 'desktop'), stat('device', 'mobile'), stat('country', 'IN'), stat('country', 'US')], [1, 1, 1, 1, 1, null]);
   assert.deepEqual([stat('event', 'puzzle_solved'), stat('event', 'drop table'), stat('event', 'friend_game_created') > 0], [2, null, true]);
   for (let i = 0; i < 120; i++) await visit(`/?ref=spam${i}`); // a bot inventing sources: at most 100 a day get their own row
   await visit('/?ref=' + 'x'.repeat(200)); // not a name: not counted

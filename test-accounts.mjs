@@ -424,6 +424,34 @@ try {
     for (let i = 0; i < 10; i++) await signIn('admin', `guess ${i}`, ip);
     assert.equal((await signIn('admin', 'test admin password', ip)).status, 429);
   });
+  await check('a reported player can be banned from /admin: signed out, no sign-in, and unbanned again', async () => {
+    const adminCookie = (await fetch(BASE + '/admin/login', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-for': freshIp() },
+      body: new URLSearchParams({ username: 'admin', password: 'test admin password' }) })).headers.get('set-cookie').split(';')[0];
+    const ban = (name, on, cookie = adminCookie) => fetch(BASE + '/admin/ban', { method: 'POST', redirect: 'manual',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-for': freshIp(), ...(cookie ? { cookie } : {}) }, body: new URLSearchParams({ name, ban: on ? '1' : '0' }) });
+    const c = await signup('cheater');
+    assert.equal((await post('/api/report', { message: 'every move was the engine move', player: 'cheater' }, { cookie: await signup('victim') })).status, 201);
+    const page = await (await get('/admin', { cookie: adminCookie })).text();
+    assert.ok(page.includes('Reported player: <a href="/u/cheater"') && page.includes('Ban cheater</button>'), 'the report offers a ban');
+    assert.equal((await ban('cheater', true, null)).status, 403, 'only the admin can ban');
+    assert.ok(await me(c), 'still signed in');
+    assert.equal((await ban('cheater', true)).status, 303);
+    assert.equal(await me(c), null, 'a ban signs them out');
+    const r = await login('cheater', 'correct horse 1');
+    assert.equal(r.status, 403);
+    assert.match((await r.json()).error, /suspended/);
+    assert.ok((await (await get('/admin', { cookie: adminCookie })).text()).includes('Unban cheater</button>'));
+    await ban('cheater', false);
+    assert.equal((await login('cheater', 'correct horse 1')).status, 200, 'unbanned');
+  });
+  await check("Cloudflare's CF-Connecting-IP counts only from Cloudflare's addresses", async () => {
+    const guest = (xff, cf) => fetch(BASE + '/api/guest', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': xff, 'cf-connecting-ip': cf }, body: '{}' });
+    for (let i = 0; i < 10; i++) assert.equal((await guest('104.16.0.5', '203.0.113.7')).status, 201);
+    assert.equal((await guest('104.16.9.9', '203.0.113.7')).status, 429, 'the visitor is limited, whichever Cloudflare server they come through');
+    assert.equal((await guest('104.16.0.5', '203.0.113.8')).status, 201, 'another visitor behind the same Cloudflare server is not');
+    for (let i = 0; i < 10; i++) await guest('198.51.100.1', `203.0.113.${100 + i}`); // not Cloudflare: the faked header is ignored
+    assert.equal((await guest('198.51.100.1', '203.0.113.200')).status, 429);
+  });
 } finally {
   srv.kill();
   mock.close();

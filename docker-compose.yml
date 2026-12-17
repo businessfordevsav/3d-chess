@@ -23,12 +23,7 @@ services:
       - "traefik.http.routers.chess.rule=Host(`${DOMAIN:?set DOMAIN in .env}`)"
       - "traefik.http.routers.chess.entrypoints=websecure"
       - "traefik.http.routers.chess.tls.certresolver=letsencrypt"
-      - "traefik.http.routers.chess.middlewares=chess-hsts,chess-ratelimit"
-      # per client address: a page load is ~30 requests, so people never meet it; one bot hammering pages gets 429s.
-      # If Cloudflare's proxy (orange cloud) is ever turned on, every visitor arrives from Cloudflare's addresses:
-      # set the entrypoint's forwardedHeaders.trustedIPs to Cloudflare's ranges first, or this and the app's limits lump everyone together.
-      - "traefik.http.middlewares.chess-ratelimit.ratelimit.average=40"
-      - "traefik.http.middlewares.chess-ratelimit.ratelimit.burst=200"
+      - "traefik.http.routers.chess.middlewares=chess-hsts" # requests per address are limited in the app, which knows visitors behind Cloudflare
       - "traefik.http.services.chess.loadbalancer.server.port=3000"
       # browsers remember to use HTTPS for a year
       - "traefik.http.middlewares.chess-hsts.headers.stsSeconds=31536000"

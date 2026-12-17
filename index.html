@@ -393,7 +393,7 @@
       </select>
     </label>
     <label class="switch"><input type="checkbox" id="sound" checked> Sound</label>
-    <div class="row"><button id="save">Save PGN</button><button id="load" class="local-only">Load PGN</button><button id="reportBtn">Report a bug</button></div>
+    <div class="row"><button id="save">Save PGN</button><button id="load" class="local-only">Load PGN</button><button id="reportBtn">Report a bug</button><button id="reportPlayerBtn" class="online-only">Report player</button></div>
     <input type="file" id="pgnFile" accept=".pgn,text/plain" hidden>
   </section>
 </aside>
@@ -594,6 +594,7 @@
     <h2>Report a bug</h2>
     <form id="reportForm" novalidate>
       <label>What went wrong?<textarea id="reportText" rows="5" maxlength="2000" placeholder="What you did, what you expected, and what happened instead"></textarea></label>
+      <label class="switch" style="display: flex" id="reportPlayerRow"><input type="checkbox" id="reportPlayer"> <span></span></label>
       <label class="switch" style="display: flex"><input type="checkbox" id="reportGame" checked> Include the moves of the game on screen</label>
       <p class="err" role="alert"></p>
       <div class="row" style="justify-content: flex-end"><button type="button" class="ghost" id="reportCancel">Cancel</button><button class="primary">Send report</button></div>
@@ -1370,13 +1371,21 @@ async function enterSite() {
 }
 
 // --- report a bug: what the player writes, where they were, the game on screen and recent script errors ---
-function openReport() {
-  const f = btn('reportForm');
+// the opponent in an online game you're playing, for "Report player"
+const opponentName = () => online?.color && online.players?.[otherColor(online.color)]?.name;
+function openReport(aboutPlayer = false) {
+  const f = btn('reportForm'), opp = opponentName();
   f.reset();
   formMsg(f);
+  btn('reportPlayerRow').hidden = !opp;
+  btn('reportPlayerRow').querySelector('span').textContent = `Report ${opp} for cheating (engine help) or bad behaviour`;
+  btn('reportPlayer').checked = !!opp && aboutPlayer;
+  btn('reportDlg').querySelector('h2').textContent = aboutPlayer ? 'Report a player' : 'Report a bug';
+  btn('reportText').placeholder = aboutPlayer ? 'What happened? For cheating, say which moves looked like engine moves.' : 'What you did, what you expected, and what happened instead';
   btn('reportDlg').showModal();
 }
-btn('reportBtn').onclick = openReport;
+btn('reportBtn').onclick = () => openReport();
+btn('reportPlayerBtn').onclick = () => openReport(true);
 for (const a of document.querySelectorAll('.report-link')) a.onclick = e => { e.preventDefault(); openReport(); };
 btn('reportCancel').onclick = () => btn('reportDlg').close();
 btn('reportForm').onsubmit = e => { e.preventDefault(); const f = e.target; busyForm(f, async () => {
@@ -1384,7 +1393,8 @@ btn('reportForm').onsubmit = e => { e.preventDefault(); const f = e.target; busy
   if (message.length < 5) return formMsg(f, 'Describe the problem in a few words.');
   const where = online ? `online, ${online.color ? 'playing ' + NAME[online.color] : 'watching'}` : puzzle ? 'puzzle' : modeEl.selectedOptions[0]?.text;
   const r = await api('/api/report', { message, page: `${location.pathname} (${where}) · ${innerWidth}×${innerHeight}`,
-    game: btn('reportGame').checked ? `${game.pgn()}\nFEN ${game.fen()}` : '', errors: recentErrors.join('\n') });
+    game: btn('reportGame').checked ? `${game.pgn()}\nFEN ${game.fen()}` : '', errors: recentErrors.join('\n'),
+    player: btn('reportPlayer').checked ? opponentName() ?? '' : '' });
   if (!r.ok) return formMsg(f, r.error);
   btn('reportDlg').close();
   toast('Thanks! Your report was sent.');
@@ -1528,8 +1538,9 @@ btn('resetForm').onsubmit = e => { e.preventDefault(); const f = e.target; busyF
 const params = new URLSearchParams(location.search);
 if (params.size) history.replaceState(null, '', location.pathname);
 const AUTH_NOTES = { google: 'Signed in with Google.', 'google-linked': 'Google is now connected to your account.', failed: "Google sign-in didn't work. Try again.",
-  'google-in-use': 'That Google account is already connected to another player.', 'google-saved': 'Your account is saved and connected to Google.', 'google-off': 'Google sign-in is not set up on this server.', 'too-many': 'Too many new accounts from your network. Try again later.' };
-if (params.get('auth')) toast(AUTH_NOTES[params.get('auth')] ?? 'Done.', ['failed', 'google-in-use', 'google-off', 'too-many'].includes(params.get('auth')) ? 'error' : 'info');
+  'google-in-use': 'That Google account is already connected to another player.', 'google-saved': 'Your account is saved and connected to Google.', 'google-off': 'Google sign-in is not set up on this server.', 'too-many': 'Too many new accounts from your network. Try again later.',
+  suspended: 'This account is suspended for breaking the fair-play rules.' };
+if (params.get('auth')) toast(AUTH_NOTES[params.get('auth')] ?? 'Done.', ['failed', 'google-in-use', 'google-off', 'too-many', 'suspended'].includes(params.get('auth')) ? 'error' : 'info');
 if (params.get('verify')) api('/api/verify', { token: params.get('verify') }).then(r => toast(r.ok ? 'Email confirmed. Thanks!' : r.error, r.ok ? 'info' : 'error', 7000));
 if (params.get('reset')) {
   resetToken = params.get('reset');

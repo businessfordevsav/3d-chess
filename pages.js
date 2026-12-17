@@ -377,7 +377,7 @@ ${a.body}
   });
 
   const leaders = db.prepare(`SELECT u.name, u.rating, (SELECT COUNT(*) FROM games g WHERE g.rated = 1 AND (g.white = u.id OR g.black = u.id)) AS played
-    FROM users u WHERE u.guest = 0 AND u.rd <= 110 ORDER BY u.rating DESC LIMIT 100`); // rd <= 110: provisional ratings aren't ranked
+    FROM users u WHERE u.guest = 0 AND u.banned = 0 AND u.rd <= 110 ORDER BY u.rating DESC LIMIT 100`); // rd <= 110: provisional ratings aren't ranked
   const player = db.prepare('SELECT id, name, rating, rd, guest, created FROM users WHERE name = ?'); // name is COLLATE NOCASE
   const record = db.prepare(`SELECT COUNT(*) AS played,
       SUM((white = :id AND winner = 'w') OR (black = :id AND winner = 'b')) AS won,
@@ -527,7 +527,12 @@ ${archive.length ? `<h2>Earlier puzzles</h2>
   const statTop = db.prepare('SELECT key AS k, SUM(n) AS n FROM stats WHERE kind = ? AND day >= ? GROUP BY key ORDER BY n DESC LIMIT ?');
   const statDays = db.prepare(`SELECT day, SUM(CASE WHEN kind = 'visitors' THEN n ELSE 0 END) AS visitors, SUM(CASE WHEN kind = 'views' THEN n ELSE 0 END) AS views
     FROM stats WHERE day >= ? AND kind IN ('visitors', 'views') GROUP BY day`);
-  const reports = db.prepare(`SELECT r.*, u.name FROM reports r LEFT JOIN users u ON u.id = r.user_id ORDER BY r.created DESC LIMIT 50`);
+  const reports = db.prepare(`SELECT r.*, u.name, p.name AS player_name, p.banned AS player_banned FROM reports r
+    LEFT JOIN users u ON u.id = r.user_id LEFT JOIN users p ON p.name = r.player ORDER BY r.created DESC LIMIT 50`);
+  const banned = db.prepare('SELECT name FROM users WHERE banned = 1 ORDER BY name');
+  // suspends or restores an account (see /admin/ban in server.js)
+  const banForm = (name, isBanned) => `<form class="inline" method="post" action="/admin/ban"><input type="hidden" name="name" value="${esc(name)}">` +
+    `<input type="hidden" name="ban" value="${isBanned ? 0 : 1}"><button type="submit">${isBanned ? 'Unban' : 'Ban'} ${esc(name)}</button></form>`;
   const newest = db.prepare('SELECT name, created, email_verified, google_sub IS NOT NULL AS google FROM users WHERE guest = 0 ORDER BY created DESC LIMIT 15');
 
   function admin({ online, rooms }) {
@@ -602,11 +607,15 @@ ${table('<th>Day (UTC)</th><th class="num">Games</th><th></th><th class="num">Si
 ${counted('Results', byWinner.all(), k => ({ w: 'White won', b: 'Black won' })[k] ?? 'Draw')}
 ${counted('Clock', byTc.all(), k => k === 'none' ? 'No clock' : k)}
 ${counted('Ending', byReason.all(), k => k)}
-<h2 id="reports">Bug reports</h2>
-${(() => { const rs = reports.all(); return rs.length ? rs.map(r => `<details class="report"><summary><b>${esc(r.message.slice(0, 90))}${r.message.length > 90 ? '…' : ''}</b> <span class="muted">· ${r.name ? esc(r.name) : 'signed out'} · ${new Date(r.created).toISOString().slice(0, 16).replace('T', ' ')} UTC</span></summary>
+<h2 id="reports">Reports</h2>
+<p class="muted">Bug reports, and players reported by their opponent. Before banning, open the player's games: look for engine-like play across several games, not one good game. A ban signs them out, stops them signing in or playing, and takes them off the leaderboard.</p>
+${(() => { const rs = reports.all(); return rs.length ? rs.map(r => `<details class="report"><summary>${r.player ? '<span class="tag">Player</span> ' : ''}<b>${esc(r.message.slice(0, 90))}${r.message.length > 90 ? '…' : ''}</b> <span class="muted">· ${r.name ? esc(r.name) : 'signed out'} · ${new Date(r.created).toISOString().slice(0, 16).replace('T', ' ')} UTC</span></summary>
+${r.player ? `<p>Reported player: ${r.player_name ? `${playerLink(r.player_name)}${r.player_banned ? ' <span class="tag">banned</span>' : ''} ${banForm(r.player_name, r.player_banned)}` : `${esc(r.player)} (account no longer exists)`}</p>` : ''}
 <p>${esc(r.message)}</p>
 <p class="muted">Page: ${esc(r.page || '—')}<br>Browser: ${esc(r.ua || '—')}</p>
 ${r.game ? `<pre>${esc(r.game)}</pre>` : ''}${r.errors ? `<p class="muted">Script errors:</p><pre>${esc(r.errors)}</pre>` : ''}</details>`).join('\n') : '<p class="muted">No reports. Reports are deleted after 90 days.</p>'; })()}
+<h3>Banned players</h3>
+${(() => { const b = banned.all(); return b.length ? `<p>${b.map(u => `${playerLink(u.name)} ${banForm(u.name, true)}`).join('<br>')}</p>` : '<p class="muted">None.</p>'; })()}
 <h2>Newest accounts</h2>
 ${table('<th>Player</th><th class="hide-sm">Sign-in</th><th class="num">Joined</th>', newest.all().map(u =>
   `<tr><td>${playerLink(u.name)}</td><td class="hide-sm muted">${[u.email_verified && 'verified email', u.google && 'Google'].filter(Boolean).join(', ') || '—'}</td><td class="num muted">${day(u.created)}</td></tr>`))}`,
