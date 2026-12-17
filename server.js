@@ -775,6 +775,7 @@ const server = createServer(async (req, res) => {
   if (path === '/healthz') return res.writeHead(200, { 'Content-Type': TYPES['.txt'], 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' })
     .end(db.prepare('SELECT 1 AS ok').get().ok ? 'ok\n' : 'db\n');
   if (path === `/${INDEXNOW_KEY}.txt`) return res.writeHead(200, { 'Content-Type': TYPES['.txt'] }).end(INDEXNOW_KEY);
+  if (path === '/llms.txt') return res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'public, max-age=3600' }).end(pages.llmsTxt());
   if (path === '/robots.txt') return res.writeHead(200, { 'Content-Type': TYPES['.txt'], 'Cache-Control': 'public, max-age=3600' }).end(robotsTxt());
   // AdSense's authorized-seller file; f08c47fec0942fa0 is Google's own fixed id
   if (path === '/ads.txt' && ADS) return res.writeHead(200, { 'Content-Type': TYPES['.txt'], 'Cache-Control': 'public, max-age=3600' })

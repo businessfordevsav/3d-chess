@@ -675,6 +675,29 @@ ${error ? `<p class="form-error" role="alert">${esc(error)}</p>\n` : ''}<form me
     notFound: path => layout({ path, ...notFound }),
     admin: live => layout({ path: '/admin', ...admin(live) }),
     adminLogin: error => layout({ path: '/admin', ...adminLogin(error) }),
+    // /llms.txt (llmstxt.org): what the site is and its main pages, in Markdown, for AI assistants and agents
+    llmsTxt: () => {
+      const item = p => `- [${STATIC[p].title}](${APP_URL}${p}): ${STATIC[p].description}`;
+      return `# 3D Chess
+
+> Free chess in the browser on a realistic 3D board: play anyone online (clocks, Glicko-2 ratings), play a friend by link, play the Stockfish computer at four levels, pass and play on one screen, and solve a daily puzzle. No download; the game itself needs JavaScript and WebGL.
+
+## Play
+
+- [Play now](${APP_URL}/): the 3D board and menu
+${['/play-chess-against-computer', '/play-chess-with-friends', '/how-to-play'].map(item).join('\n')}
+- [Daily puzzle](${APP_URL}/puzzle): a new chess puzzle every day, solved on the 3D board
+- [Leaderboard](${APP_URL}/leaderboard): the top rated players, by Glicko-2 rating from online games
+
+## Learn
+
+${['/learn', ...ARTICLES.map(a => `/learn/${a.slug}`)].map(item).join('\n')}
+
+## Optional
+
+${['/about', '/privacy', '/terms'].map(item).join('\n')}
+`;
+    },
     // for sitemap.xml: the pages and every registered player with a rated game, as [path, lastmod ms or null]
     sitemap: () => [['/', null], ['/leaderboard', null], ...puzzleDays.all(1000).map((p, i) => [i ? `/puzzle/${p.day}` : '/puzzle', Date.parse(p.day)]), ...Object.keys(STATIC).map(p => [p, null]),
       ...profiled.all().map(r => [`/u/${r.name}`, r.last]),

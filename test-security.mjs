@@ -602,6 +602,12 @@ try {
     assert.match(robots, /^User-agent: \*$/m);
     assert.match(robots, /^Disallow: \/api\/$/m);
     assert.match(robots, new RegExp(`^Sitemap: ${BASE}/sitemap.xml$`, 'm'));
+    const llms = await fetch(BASE + '/llms.txt'), md = await llms.text(); // the Lighthouse llms-txt rules: an H1, a Markdown link, 50+ characters
+    assert.match(llms.headers.get('content-type'), /^text\/markdown/);
+    assert.match(md, /^# 3D Chess\n/);
+    const links = [...md.matchAll(/\]\((http[^)]+)\)/g)].map(m => m[1]);
+    assert.ok(links.length > 10, 'links to the main pages');
+    for (const url of links) assert.equal((await fetch(url)).status, 200, url); // no dead links
     const sitemap = await fetch(BASE + '/sitemap.xml');
     assert.match(sitemap.headers.get('content-type'), /xml/);
     assert.match(await sitemap.text(), new RegExp(`<loc>${BASE}/</loc>`));
