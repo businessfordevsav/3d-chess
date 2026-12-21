@@ -75,10 +75,9 @@ async function fetchPuzzle() {
   const r = await fetch(PUZZLE_URL, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(10000) });
   const p = r.ok && (await r.json()).puzzle;
   if (!p || !validPuzzle(p)) throw new Error('daily puzzle: unexpected answer');
-  const before = db.prepare('SELECT day FROM puzzles ORDER BY day DESC LIMIT 1').get()?.day;
   const { changes } = db.prepare('INSERT OR IGNORE INTO puzzles VALUES (?, ?, ?, ?, ?, ?)').run(day, String(p.id).slice(0, 20), p.fen, JSON.stringify(p.solution),
     Number.isInteger(p.rating) ? p.rating : null, (Array.isArray(p.themes) ? p.themes : []).filter(t => /^[A-Za-z0-9]{1,30}$/.test(t)).join(' '));
-  if (changes) { indexNow('/puzzle'); if (before) indexNow(`/puzzle/${before}`); } // today's page changed, yesterday's moved to the archive
+  if (changes) indexNow('/puzzle'); // today's page changed (past ones are noindex)
 }
 const getPuzzle = () => fetchPuzzle().catch(e => console.warn(String(e.message ?? e)));
 getPuzzle();
