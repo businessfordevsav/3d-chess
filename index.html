@@ -247,6 +247,7 @@
   .meter-label { color: var(--muted); font-size: 12px; margin-top: -4px; }
   .err { color: var(--danger); margin: 0; min-height: 1.2em; font-size: 13px; }
   .note { color: var(--ok); margin: 0; font-size: 13px; }
+  .err:empty, .note:empty { position: absolute; } /* no gap while there's nothing to say; still in the accessibility tree, so the message is announced */
   .hint { color: var(--muted); margin: 0; font-size: 12px; }
   button.wide { width: 100%; padding: 12px; }
   .google { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; padding: 12px; background: #fff; color: #1f1f1f; border-color: #fff; font-weight: 600; }

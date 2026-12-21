@@ -415,7 +415,7 @@ ${rows.map((r, i) => `<tr><td class="rank">${i + 1}</td><td>${playerLink(r.name)
     return {
       title: `${u.name}: ${rating} rated chess player`,
       description: `${u.name} plays chess on 3D Chess, rated ${rating}, with ${rec.played} rated game${rec.played === 1 ? '' : 's'}. See their recent games and results.`,
-      noindex: !!u.guest, // guest accounts are temporary
+      noindex: !!u.guest || !rec.played, // guests are temporary; a profile with no rated games is an empty page
       body: `<p class="eyebrow">${u.guest ? 'Guest player' : 'Player'}</p>
 <h1>${esc(u.name)}</h1>
 <p class="muted">Joined ${day(u.created)}</p>
