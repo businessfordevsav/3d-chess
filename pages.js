@@ -557,7 +557,7 @@ ${archive.length ? `<h2>Earlier puzzles</h2>
     const ev = Object.fromEntries(statTop.all('event', d30, 50).map(r => [r.k, r.n])), e = k => ev[k] ?? 0;
     const pct = (a, b) => b ? `${Math.round(a / b * 100)}%` : '—';
     const funnel = [
-      ['Visitors', v30, ''],
+      ['Visitors', v30, `${e('no_webgl')} couldn't run 3D (no WebGL)`],
       ['Started a game', e('play_computer') + e('pass_and_play') + e('friend_game_created') + e('seek'), 'computer, pass and play, friend link or quick pairing'],
       ['Played the computer', e('play_computer'), ''],
       ['Pass and play', e('pass_and_play'), ''],

@@ -177,7 +177,7 @@ function count(kind, key) {
 const BOT = /bot|crawl|spider|slurp|preview|lighthouse|headless|monitor|curl|wget|python|java\/|go-http|node|axios|facebookexternalhit|embedly|whatsapp/i;
 const isBot = req => { const ua = req.headers['user-agent']; return !ua || BOT.test(ua); };
 // the client's own actions, from /api/event; anything else is ignored
-const EVENTS = new Set(['play_computer', 'pass_and_play', 'local_game_finished', 'puzzle_started', 'puzzle_solved', 'replay', 'share', 'seek', 'support_click']);
+const EVENTS = new Set(['play_computer', 'pass_and_play', 'local_game_finished', 'puzzle_started', 'puzzle_solved', 'replay', 'share', 'seek', 'support_click', 'no_webgl']);
 let visitorDay = { day: '', salt: '', seen: new Set() }; // ponytail: in memory, so a restart counts that day's earlier visitors again
 function countView(req, path, url) {
   if (req.method !== 'GET' || isBot(req) || /prefetch|prerender/.test(req.headers['sec-purpose'] ?? req.headers.purpose ?? '')) return;

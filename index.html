@@ -283,6 +283,12 @@
   #loading.done { opacity: 0; pointer-events: none; }
   #loading .spinner { width: 22px; height: 22px; }
   #loadingText { background: rgba(10, 10, 12, .7); padding: 6px 12px; border-radius: 999px; }
+  /* no WebGL: the 3D game can't start, so say why and link to everything that works without it */
+  #noGL { position: fixed; z-index: 10; inset: 0; overflow-y: auto; display: grid; place-items: center; padding: 24px 16px; background: var(--bg); }
+  #noGL[hidden] { display: none; }
+  #noGL > div { max-width: 600px; padding: 24px; line-height: 1.55; }
+  #noGL h1 { font-family: Georgia, serif; font-size: 26px; margin: 0 0 12px; }
+  #noGL ul { padding-left: 20px; } #noGL a { color: var(--gold); }
   #confirmDlg form { display: flex; gap: 8px; justify-content: center; margin-top: 18px; }
   button.danger { background: var(--danger); border-color: var(--danger); color: #fff; font-weight: 600; }
   button.danger:hover:not(:disabled) { background: #e88a84; border-color: #e88a84; }
@@ -593,6 +599,18 @@
 </dialog>
 <div id="toasts" aria-live="polite"></div>
 <div id="loading" role="status"><picture><source media="(max-aspect-ratio: 78/100)" srcset="/models/chess_set/poster-tall.webp"><img src="/models/chess_set/poster-wide.webp" alt="" fetchpriority="high"></picture><span class="spinner" aria-hidden="true"></span><span id="loadingText">Setting up the board…</span></div>
+<section id="noGL" hidden aria-labelledby="noGLTitle"><div class="glass">
+  <h1 id="noGLTitle">3D Chess: play free online chess in realistic 3D</h1>
+  <p><b>Your browser couldn't start 3D graphics (WebGL), so the board can't be shown.</b> Usually it's turned off: in Chrome or Edge, open Settings → System and turn on <i>Use graphics acceleration when available</i>, then restart the browser. Updating your graphics driver or trying another browser also helps.</p>
+  <p>Everything else on the site works without it:</p>
+  <ul>
+    <li><a href="/learn">Learn chess</a>: free guides from how the pieces move to openings, tactics and endgames</li>
+    <li><a href="/how-to-play">How to play</a>: the rules of chess and how to use 3D Chess</li>
+    <li><a href="/puzzle">Daily puzzle</a></li>
+    <li><a href="/leaderboard">Leaderboard</a></li>
+    <li><a href="/about">About</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></li>
+  </ul>
+</div></section>
 <dialog id="confirmDlg">
   <h2 id="confirmTitle"></h2>
   <p id="confirmText"></p>
@@ -652,7 +670,14 @@ const softwareGL = (() => {
     return /swiftshader|llvmpipe|softpipe|software|basic render/i.test(name);
   } catch { return false; }
 })();
-const renderer = new THREE.WebGLRenderer({ antialias: !softwareGL, alpha: true }); // transparent: the page's gradient shows behind the board
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ antialias: !softwareGL, alpha: true }); } // transparent: the page's gradient shows behind the board
+catch (e) { // no WebGL at all: show the page that works without it, instead of a spinner over dead buttons
+  document.getElementById('loading').remove();
+  document.getElementById('noGL').hidden = false;
+  track('no_webgl');
+  throw e;
+}
 renderer.setPixelRatio(softwareGL ? 1 : Math.min(devicePixelRatio, 2)); // 3x phones cost 2.25x the pixels for no visible gain
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = !softwareGL;
