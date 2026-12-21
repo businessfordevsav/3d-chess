@@ -269,7 +269,9 @@
   #chatBtn { position: relative; }
   .badge { position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: grid; place-items: center;
            background: var(--gold); color: var(--gold-ink); font: 600 11px/1 var(--sans); box-shadow: 0 0 0 2px var(--bg); }
-  #toasts { position: fixed; z-index: 5; top: 70px; right: 16px; width: min(360px, calc(100vw - 24px));
+  /* a popover, so it can be raised into the top layer above an open <dialog>; these undo the popover defaults */
+  #toasts { margin: 0; padding: 0; border: 0; background: none; color: inherit; overflow: visible; inset: auto; height: auto;
+            position: fixed; z-index: 5; top: 70px; right: 16px; width: min(360px, calc(100vw - 24px));
             display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
   .toast { pointer-events: auto; padding: 10px 14px; border-left: 3px solid var(--gold); animation: toast-in .25s var(--ease); overflow-wrap: anywhere; }
   .toast b { color: var(--gold); font-weight: 600; }
@@ -597,7 +599,7 @@
   <p class="over-support" hidden>Enjoying 3D Chess? It's free; <a class="support-link">support it</a> to keep it that way.</p>
   <form method="dialog"><button value="" class="ghost">View board</button><button type="button" id="shareGame" class="ghost" hidden>Share</button><button id="again" value="again" class="primary"></button></form>
 </dialog>
-<div id="toasts" aria-live="polite"></div>
+<div id="toasts" aria-live="polite" popover="manual"></div>
 <div id="loading" role="status"><picture><source media="(max-aspect-ratio: 78/100)" srcset="/models/chess_set/poster-tall.webp"><img src="/models/chess_set/poster-wide.webp" alt="" fetchpriority="high"></picture><span class="spinner" aria-hidden="true"></span><span id="loadingText">Setting up the board…</span></div>
 <section id="noGL" hidden aria-labelledby="noGLTitle"><div class="glass">
   <h1 id="noGLTitle">3D Chess: play free online chess in realistic 3D</h1>
@@ -931,6 +933,8 @@ function toast(content, kind = 'info', ms = 4500) {
   el.className = `toast glass ${kind}`;
   el.append(...(Array.isArray(content) ? content : [content]));
   box.append(el);
+  // re-shown each time, so it sits above whatever dialog is open now (a modal dialog would otherwise cover it)
+  if (box.showPopover) { if (box.matches(':popover-open')) box.hidePopover(); box.showPopover(); }
   while (box.children.length > 3) box.firstElementChild.remove();
   setTimeout(() => { el.classList.add('leaving'); setTimeout(() => el.remove(), 300); }, ms);
 }
@@ -1460,7 +1464,8 @@ btn('reportForm').onsubmit = e => { e.preventDefault(); const f = e.target; busy
 // --- accounts: sign in, create account, password reset, account settings ---
 let me = null, resetToken = null;
 const api = (path, body) => fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {})
-  .then(async r => ({ ok: r.ok, status: r.status, ...(await r.json().catch(() => ({ error: 'The server did not answer.' }))) }));
+  .then(async r => { const d = await r.json().catch(() => ({})); return { ok: r.ok, status: r.status, ...d, error: d.error ?? (r.ok ? undefined : 'Something went wrong. Try again.') }; },
+    () => ({ ok: false, status: 0, error: "Couldn't reach the server. Check your connection and try again." }));
 const $ = (sel, root = document) => root.querySelector(sel);
 const formMsg = (form, err = '', note = '') => { $('.err', form).textContent = err; const n = $('.note', form); if (n) n.textContent = note; };
 const busyForm = async (form, fn) => { // disables the submit button while a request runs
@@ -1660,7 +1665,7 @@ async function openSettings() {
     li.append(info);
     if (!sn.current) {
       const out = Object.assign(document.createElement('button'), { textContent: 'Sign out' });
-      out.onclick = async () => { await api('/api/account/sessions/revoke', { id: sn.id }); openSettings(); };
+      out.onclick = async () => { const r = await api('/api/account/sessions/revoke', { id: sn.id }); toast(r.ok ? 'That device was signed out.' : r.error, r.ok ? 'info' : 'error'); openSettings(); };
       li.append(out);
     }
     return li;
@@ -1678,7 +1683,12 @@ function describeAgent(ua = '') {
 }
 btn('openSettings').onclick = openSettings;
 btn('settingsClose').onclick = () => btn('settings').close();
-btn('resendBtn').onclick = async () => { const r = await api('/api/account/resend', {}); toast(r.ok ? 'Confirmation email sent.' : r.error, r.ok ? 'info' : 'error'); };
+btn('resendBtn').onclick = async e => {
+  e.target.disabled = true;
+  const r = await api('/api/account/resend', {});
+  e.target.disabled = false;
+  toast(r.ok ? `Confirmation email sent to ${settingsAccount?.email}. Check your inbox and spam folder.` : r.error, r.ok ? 'info' : 'error', 7000);
+};
 btn('emailForm').onsubmit = e => { e.preventDefault(); const f = e.target; busyForm(f, async () => {
   if (!btn('setEmail').checkValidity() || !btn('setEmail').value.trim()) return formMsg(f, 'Enter a valid email address.');
   const r = await api('/api/account/email', { email: btn('setEmail').value.trim(), current: btn('setEmailPass').value });
@@ -1708,7 +1718,7 @@ btn('upgradeForm').onsubmit = e => { e.preventDefault(); const f = e.target; bus
   location.reload();
 }); };
 btn('googleUnlink').onclick = async () => { const r = await api('/api/account/google/unlink', {}); r.ok ? openSettings() : (btn('googleErr').textContent = r.error); };
-btn('revokeOthers').onclick = async () => { await api('/api/account/sessions/revoke-others', {}); openSettings(); };
+btn('revokeOthers').onclick = async () => { const r = await api('/api/account/sessions/revoke-others', {}); toast(r.ok ? 'All your other devices were signed out.' : r.error, r.ok ? 'info' : 'error'); openSettings(); };
 btn('deleteForm').onsubmit = e => { e.preventDefault(); const f = e.target; busyForm(f, async () => {
   if (!await askConfirm('Delete your account?', 'Your account, rating and sign-in details are removed for good.', 'Delete account', true)) return;
   const v = btn('deleteConfirm').value;
@@ -1731,7 +1741,7 @@ async function replayGame(id) {
 }
 async function openProfile(name) {
   const p = await api('/api/users/' + encodeURIComponent(name));
-  if (!p.ok) return;
+  if (!p.ok) return toast(p.error, 'error');
   btn('profileName').textContent = p.name;
   btn('profileLink').href = '/u/' + encodeURIComponent(p.name);
   btn('profileRating').textContent = `Rating ${p.rating}${p.provisional ? '? (provisional until a few more rated games)' : ''}`;
