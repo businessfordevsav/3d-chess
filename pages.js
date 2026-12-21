@@ -395,6 +395,7 @@ ${a.body}
     return {
       title: 'Chess Leaderboard: Top Rated Players',
       description: 'The top rated players on 3D Chess, ranked by their Glicko-2 rating from online games.',
+      noindex: !rows.length, // an empty table says nothing: out of search until someone is ranked
       body: `<p class="eyebrow">Rankings</p>
 <h1>Leaderboard</h1>
 <p class="lede">The top rated players. Ratings use Glicko-2 and appear here once they're no longer provisional, after a few rated games.</p>
@@ -645,7 +646,7 @@ ${error ? `<p class="form-error" role="alert">${esc(error)}</p>\n` : ''}<form me
     // { status, html, noindex } for a page, { redirect } to its canonical address, or null when the path isn't a page
     render(path) {
       if (STATIC[path]) return { status: 200, html: layout({ path, ...STATIC[path] }) };
-      if (path === '/leaderboard') return { status: 200, html: layout({ path, ...leaderboard() }) };
+      if (path === '/leaderboard') { const lb = leaderboard(); return { status: 200, noindex: lb.noindex, html: layout({ path, ...lb }) }; }
       if (path === '/puzzle') {
         const p = latestPuzzle.get();
         return { status: 200, noindex: !p, html: layout({ path, ...(p ? puzzlePage(p, true) : noPuzzle) }) };
@@ -700,7 +701,7 @@ ${['/about', '/privacy', '/terms'].map(item).join('\n')}
 `;
     },
     // for sitemap.xml: the pages and every registered player with a rated game, as [path, lastmod ms or null]
-    sitemap: () => [['/', null], ['/leaderboard', null], ...puzzleDays.all(1).map(p => ['/puzzle', Date.parse(p.day)]), ...Object.keys(STATIC).map(p => [p, null]),
+    sitemap: () => [['/', null], ...(leaders.all().length ? [['/leaderboard', null]] : []), ...puzzleDays.all(1).map(p => ['/puzzle', Date.parse(p.day)]), ...Object.keys(STATIC).map(p => [p, null]),
       ...profiled.all().map(r => [`/u/${r.name}`, r.last]),
       ...sharedGames.all().filter(g => fullMoves(g.pgn) >= 10).map(g => [`/game/${g.id}`, g.ended])],
   };

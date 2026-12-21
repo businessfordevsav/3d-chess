@@ -663,8 +663,11 @@ try {
     assert.equal(typeof (await guest.next('state')).you, 'string');
     closeAll({ w: anon, b: host }, { w: guest });
   });
-  await check('pages: how to play, about, privacy, terms, leaderboard and profiles are indexable HTML with no scripts', async () => {
-    for (const p of ['/learn', '/learn/rook-endgames', '/how-to-play', '/about', '/privacy', '/terms', '/leaderboard']) {
+  await check('pages: how to play, about, privacy, terms and profiles are indexable HTML with no scripts; an empty leaderboard is not', async () => {
+    // no one is ranked in a fresh test database: the empty leaderboard stays out of search and the sitemap
+    assert.equal((await fetch(BASE + '/leaderboard')).headers.get('x-robots-tag'), 'noindex', 'an empty leaderboard is noindex');
+    assert.doesNotMatch(await (await fetch(BASE + '/sitemap.xml')).text(), /\/leaderboard</, 'an empty leaderboard is not in the sitemap');
+    for (const p of ['/learn', '/learn/rook-endgames', '/how-to-play', '/about', '/privacy', '/terms']) {
       const r = await fetch(BASE + p), html = await r.text();
       assert.equal(r.status, 200, p);
       assert.equal(r.headers.get('x-robots-tag'), null, `${p} must stay indexable`);
@@ -686,7 +689,7 @@ try {
     assert.deepEqual([missing.status, missing.headers.get('x-robots-tag')], [404, 'noindex']);
     assert.match(missing.headers.get('content-type'), /html/);
     const sitemap = await (await fetch(BASE + '/sitemap.xml')).text();
-    for (const p of ['/learn', '/learn/chess-notation', '/how-to-play', '/about', '/privacy', '/terms', '/leaderboard']) assert.match(sitemap, new RegExp(`<loc>${BASE}${p}</loc>`));
+    for (const p of ['/learn', '/learn/chess-notation', '/how-to-play', '/about', '/privacy', '/terms']) assert.match(sitemap, new RegExp(`<loc>${BASE}${p}</loc>`));
     assert.doesNotMatch(sitemap, /Pia_Plays/, 'players appear in the sitemap only after a rated game');
   });
   await check('F-13: an unknown name and a wrong password look the same to the client', async () => {
