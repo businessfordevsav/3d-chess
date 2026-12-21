@@ -261,11 +261,13 @@ const mailer = process.env.SMTP_HOST && nodemailer.createTransport({
 });
 if (!mailer && process.env.NODE_ENV === 'production') console.warn('warning: SMTP_HOST is not set, so emails (including reset links) are written to the log');
 if (process.env.NODE_ENV === 'production' && !/^https:\/\//.test(APP_URL)) console.warn(`warning: APP_URL is ${APP_URL}; set it to the site's https:// address for links, sign-in and SEO`);
+// resolves false when the provider refused it, so a "send it" button can say so
 async function sendMail(to, subject, text) {
   try {
     if (mailer) await mailer.sendMail({ from: process.env.MAIL_FROM || process.env.SMTP_USER, to, subject, text });
     else console.log('MAIL ' + JSON.stringify({ to, subject, text }));
-  } catch (e) { console.error('sending email failed:', e.message); } // never leak SMTP errors to the client
+    return true;
+  } catch (e) { console.error('sending email failed:', e.message); return false; } // never leak SMTP errors to the client
 }
 // one live link per user and purpose; single use; stored hashed
 function issueToken(userId, kind, ms, email = null) {
@@ -482,7 +484,7 @@ async function api(req, res, path) {
       if (path === '/api/account/resend') {
         if (!me.email || me.email_verified) return json(res, 400, { error: 'There is nothing to confirm.' });
         if (!mailUserLimit(`verify:${me.id}`)) return json(res, 429, { error: 'Too many emails. Try again later.' });
-        await sendVerification(me, me.email);
+        if (!await sendVerification(me, me.email)) return json(res, 502, { error: "We couldn't send the email just now. Try again in a few minutes." });
         return json(res, 200, { ok: true });
       }
       if (path === '/api/account/sessions/revoke') {
