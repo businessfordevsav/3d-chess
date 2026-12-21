@@ -655,7 +655,8 @@ ${error ? `<p class="form-error" role="alert">${esc(error)}</p>\n` : ''}<form me
         const p = puzzleOn.get(pm[1]);
         if (!p) return { status: 404, html: layout({ path, ...notFound }) };
         if (p.day === latestPuzzle.get().day) return { redirect: '/puzzle' }; // today's lives at /puzzle until tomorrow
-        return { status: 200, html: layout({ path, ...puzzlePage(p, false) }) };
+        // past puzzles: short pages, one more every day; kept out of search so the site is judged on its guides
+        return { status: 200, noindex: true, html: layout({ path, ...puzzlePage(p, false), noindex: true }) };
       }
       const gm = path.match(/^\/game\/(\d{1,12})$/);
       if (gm) {
@@ -699,7 +700,7 @@ ${['/about', '/privacy', '/terms'].map(item).join('\n')}
 `;
     },
     // for sitemap.xml: the pages and every registered player with a rated game, as [path, lastmod ms or null]
-    sitemap: () => [['/', null], ['/leaderboard', null], ...puzzleDays.all(1000).map((p, i) => [i ? `/puzzle/${p.day}` : '/puzzle', Date.parse(p.day)]), ...Object.keys(STATIC).map(p => [p, null]),
+    sitemap: () => [['/', null], ['/leaderboard', null], ...puzzleDays.all(1).map(p => ['/puzzle', Date.parse(p.day)]), ...Object.keys(STATIC).map(p => [p, null]),
       ...profiled.all().map(r => [`/u/${r.name}`, r.last]),
       ...sharedGames.all().filter(g => fullMoves(g.pgn) >= 10).map(g => [`/game/${g.id}`, g.ended])],
   };
