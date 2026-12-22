@@ -747,6 +747,24 @@ async function adminRoute(req, res, path, isRead) {
   return res.writeHead(303, { Location: '/admin' }).end();
 }
 
+// Daily totals for the private games dashboard (../games-dashboard), read with a shared key: counts only, no names
+// or emails. Off (404) unless STATS_KEY has 16+ characters. `run` is constant because the database keeps the history.
+const STATS_KEY = process.env.STATS_KEY ?? '';
+const dayOf = column => `date(${column} / 1000, 'unixepoch')`;
+const DAILY = [ // ponytail: scans the games and users tables once a minute; add an index on ended/created if they get big
+  `SELECT ${dayOf('ended')} AS day, 'games' AS metric, COUNT(*) AS n FROM games WHERE ended >= ? GROUP BY day`,
+  `SELECT ${dayOf('ended')} AS day, 'mode:Online ' || CASE tc WHEN 'none' THEN 'no clock' ELSE tc END AS metric, COUNT(*) AS n FROM games WHERE ended >= ? GROUP BY day, tc`,
+  `SELECT ${dayOf('created')} AS day, 'signups' AS metric, COUNT(*) AS n FROM users WHERE guest = 0 AND created >= ? GROUP BY day`,
+  `SELECT day, CASE key WHEN 'all' THEN 'visitors' WHEN 'play_computer' THEN 'mode:Computer (started)' ELSE 'mode:Pass and play (started)' END AS metric, n
+    FROM stats WHERE (kind = 'visitors' OR (kind = 'event' AND key IN ('play_computer', 'pass_and_play'))) AND day >= ${dayOf('?')}`,
+].map(sql => db.prepare(sql));
+function dashboardStats() {
+  const days = {}, since = (Math.floor(Date.now() / 864e5) - 89) * 864e5; // whole UTC days: a partial one would overwrite a full count
+  for (const q of DAILY) for (const { day, metric, n } of q.all(since)) (days[day] ??= {})[metric] = n;
+  const active = [...rooms.values()].filter(r => COLORS.some(c => r.seats[c]?.ws)).length;
+  return { online: wss.clients.size, rooms: active, run: 'db', days };
+}
+
 // --- crawler files ---
 const robotsTxt = () => `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /auth/\n\nSitemap: ${APP_URL}/sitemap.xml\n`;
 const STARTED = new Date().toISOString().slice(0, 10);
@@ -766,6 +784,10 @@ const server = createServer(async (req, res) => {
     return res.writeHead(429, { 'Content-Type': TYPES['.txt'], 'Retry-After': '60' }).end('Too many requests. Wait a minute and try again.\n');
   if (path.startsWith('/api/')) {
     res.setHeader('X-Robots-Tag', 'noindex');
+    if (path === '/api/stats' && STATS_KEY.length >= 16) {
+      if (!sameSecret(req.headers.authorization ?? '', `Bearer ${STATS_KEY}`)) return json(res, 401, { error: 'Wrong key.' });
+      return json(res, 200, dashboardStats());
+    }
     return api(req, res, path).catch(() => json(res, 500, { error: 'Server error.' }));
   }
   if (path === '/auth/google' || path === '/auth/google/callback') {

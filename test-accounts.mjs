@@ -39,7 +39,7 @@ await new Promise(r => mock.listen(GPORT, r));
 const outbox = [];
 const srv = spawn(process.execPath, ['--no-warnings', 'server.js'], {
   cwd: import.meta.dirname, stdio: ['ignore', 'pipe', 'inherit'],
-  env: { ...process.env, PORT, DB_FILE, TRUST_PROXY: '1', APP_URL: BASE, PUZZLE_URL: '', SMTP_HOST: '', ADMIN_PASSWORD: 'test admin password', SUPPORT_URL: 'https://example.com/support',
+  env: { ...process.env, PORT, DB_FILE, TRUST_PROXY: '1', APP_URL: BASE, PUZZLE_URL: '', SMTP_HOST: '', ADMIN_PASSWORD: 'test admin password', STATS_KEY: 'test-stats-key-123', SUPPORT_URL: 'https://example.com/support',
     GOOGLE_CLIENT_ID: 'test-client', GOOGLE_CLIENT_SECRET: 'test-secret',
     GOOGLE_AUTH_URL: `${GBASE}/auth`, GOOGLE_TOKEN_URL: `${GBASE}/token`, GOOGLE_USERINFO_URL: `${GBASE}/userinfo` },
 });
@@ -423,6 +423,25 @@ try {
     const ip = freshIp(); // guessing is capped per network, and then even the right password waits
     for (let i = 0; i < 10; i++) await signIn('admin', `guess ${i}`, ip);
     assert.equal((await signIn('admin', 'test admin password', ip)).status, 429);
+  });
+  await check('/api/stats gives the dashboard daily totals, only with the key, and names nobody', async () => {
+    const stats = key => fetch(BASE + '/api/stats', { headers: { 'x-forwarded-for': freshIp(), ...(key && { authorization: `Bearer ${key}` }) } });
+    assert.equal((await stats()).status, 401);
+    assert.equal((await stats('test-stats-key-124')).status, 401);
+    await signup('statsfan');
+    const db = new DatabaseSync(DB_FILE), today = new Date().toISOString().slice(0, 10), old = Date.now() - 200 * 864e5;
+    db.exec(`INSERT INTO games (tc, pgn, reason, rated, ended) VALUES ('5+3', '', 'resign', 0, ${Date.now()}), ('none', '', 'resign', 0, ${old})`);
+    db.exec(`INSERT INTO stats VALUES ('${today}', 'event', 'play_computer', 4) ON CONFLICT DO UPDATE SET n = 4`);
+    const text = await (await stats('test-stats-key-123')).text(), body = JSON.parse(text);
+    const total = sql => db.prepare(sql).get().n;
+    assert.equal(body.days[today].games, total(`SELECT COUNT(*) AS n FROM games WHERE ended > ${old}`));
+    assert.equal(body.days[today].signups, total('SELECT COUNT(*) AS n FROM users WHERE guest = 0'));
+    assert.ok(body.days[today]['mode:Online 5+3'] >= 1);
+    assert.equal(body.days[today]['mode:Computer (started)'], 4);
+    assert.equal(body.days[new Date(old).toISOString().slice(0, 10)], undefined, 'only the last 90 days');
+    assert.doesNotMatch(text, /statsfan|@/);
+    db.exec("DELETE FROM games WHERE pgn = ''"); // this test's own rows
+    db.close();
   });
   await check('a reported player can be banned from /admin: signed out, no sign-in, and unbanned again', async () => {
     const adminCookie = (await fetch(BASE + '/admin/login', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-for': freshIp() },
